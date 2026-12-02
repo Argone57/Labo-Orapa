@@ -5257,6 +5257,55 @@ function toggleDraftCell(r,c,cellEl){
   cellEl?.classList.toggle('draft-empty',!!state.draftEmptyCells[key]);
   saveState();
 }
+// Un geste ne modifie chaque case qu'une fois, même si le pointeur y repasse.
+function installDraftDrag(board,{enabled,cellAt,toggle}){
+  if(!board||board.dataset.draftDragInstalled)return;
+  board.dataset.draftDragInstalled='true';
+  let gesture=null,suppressClick=false,suppressContext=false;
+  const cellFromPoint=(x,y)=>{
+    for(const element of document.elementsFromPoint(x,y)){
+      const cell=cellAt(element);
+      if(cell&&board.contains(cell))return cell;
+    }
+    return null;
+  };
+  const visit=(x,y)=>{
+    const cell=cellFromPoint(x,y);if(!cell)return;
+    const key=cell.dataset.cell??`${cell.dataset.row},${cell.dataset.col}`;
+    if(gesture.visited.has(key))return;
+    gesture.visited.add(key);toggle(cell);
+  };
+  board.addEventListener('pointerdown',event=>{
+    const right=event.pointerType!=='touch'&&event.button===2;
+    if(gesture||!enabled(right)||(!right&&event.button!==0)||!cellFromPoint(event.clientX,event.clientY))return;
+    gesture={pointerId:event.pointerId,right,visited:new Set(),x:event.clientX,y:event.clientY};
+    if(right)suppressContext=true;else suppressClick=true;
+    event.preventDefault();event.stopPropagation();
+    try{board.setPointerCapture(event.pointerId);}catch(_error){}
+    visit(event.clientX,event.clientY);
+  },true);
+  window.addEventListener('pointermove',event=>{
+    if(!gesture||gesture.pointerId!==event.pointerId)return;
+    if(event.cancelable)event.preventDefault();
+    const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y,steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/5));
+    for(let i=1;i<=steps;i++)visit(gesture.x+dx*i/steps,gesture.y+dy*i/steps);
+    gesture.x=event.clientX;gesture.y=event.clientY;
+  },{passive:false});
+  const finish=event=>{
+    if(!gesture||gesture.pointerId!==event.pointerId)return;
+    try{if(board.hasPointerCapture(event.pointerId))board.releasePointerCapture(event.pointerId);}catch(_error){}
+    const right=gesture.right;gesture=null;
+    setTimeout(()=>{if(right)suppressContext=false;else suppressClick=false;},right?1000:100);
+  };
+  window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);
+  board.addEventListener('click',event=>{if(!suppressClick)return;suppressClick=false;event.preventDefault();event.stopImmediatePropagation();},true);
+  board.addEventListener('contextmenu',event=>{if(!suppressContext)return;suppressContext=false;event.preventDefault();event.stopImmediatePropagation();},true);
+}
+installDraftDrag(document.getElementById('board'),{
+  enabled:right=>state.mode==='solo'&&!state.soloOver&&!tutorialActive&&(right||draftModeActive),
+  cellAt:element=>element.closest?.('.cellhit'),
+  toggle:cell=>toggleDraftCell(Number(cell.dataset.row),Number(cell.dataset.col),cell)
+});
 function resetCellTools(){
   hintModeActive=false;
   draftModeActive=false;
@@ -5273,6 +5322,7 @@ function updateCellToolsUI(){
     draftButton.textContent=draftModeActive?'◻️ Masquage activé':'◻️ Masquer les cases';
   }
   document.getElementById('board')?.classList.toggle('cell-tool-active',hintModeActive||draftModeActive);
+  document.getElementById('board')?.classList.toggle('draft-drag-active',draftModeActive&&state.mode==='solo'&&!tutorialActive);
 }
 
 async function onCellClick(r,c,cellEl){

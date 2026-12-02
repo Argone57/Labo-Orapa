@@ -1783,6 +1783,11 @@
     }catch(error){console.warn('Enregistrement du tutoriel Street impossible',error);showErrorToast('Enregistrement impossible : vérifie ta connexion puis réessaie.');}
   }
   function bind(){
+    installDraftDrag(byId('streetBoard'),{
+      enabled:right=>streetSoloShortcutActive()&&(right||state.tool==='draft'),
+      cellAt:element=>element.closest?.('.street-cell'),
+      toggle:cell=>{const triangle=BOARD.triangles.find(item=>String(item.id)===cell.dataset.cell);if(triangle)toggleStreetDraftCell(triangle);}
+    });
     const create=byId('createStreetMode');
     if(!create)return;
     byId('streetPrototype').querySelector('.mode-pill').addEventListener('click',()=>{
