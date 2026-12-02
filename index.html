@@ -218,6 +218,7 @@ button:disabled{opacity:.35;cursor:not-allowed;}
 .global-ranking-summary span{margin-left:auto;font-size:.9rem;}
 .daily-ranking-summary{box-sizing:border-box;height:34px;gap:10px}.daily-ranking-summary>span:first-child,.daily-ranking-summary .summary-stat,.daily-ranking-summary .summary-separator{display:inline-flex;height:17px;align-items:center;line-height:17px}.daily-ranking-summary .summary-stat{gap:4px;margin-left:0;font-size:.73rem;white-space:nowrap}.daily-ranking-summary .summary-gems{margin-left:auto;font-size:.9rem;white-space:nowrap}
 .daily-ranking-summary.classic-summary .summary-gems{transform:translateY(-3px)}
+@media(max-width:420px){.daily-ranking-summary.street-summary{height:auto;min-height:34px;flex-wrap:wrap}.daily-ranking-summary.street-summary .summary-gems{flex-basis:100%;margin-left:0;text-align:center}.account-daily-row.street-daily-row .ranking-row-top{grid-template-columns:54px minmax(0,1fr) 54px}.account-daily-row.street-daily-row .ranking-gems{grid-column:1/-1;grid-row:2}.account-daily-row.street-daily-row .ranking-points{grid-column:3;grid-row:1}}
 .daily-kind-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0 10px}.daily-kind-tabs button.active{border-color:var(--gold);color:var(--gold-bright);background:rgba(230,194,122,.1)}.remix-piece-list{display:inline-flex;align-items:center;justify-content:center;gap:2px;max-width:100%;white-space:nowrap}.remix-piece-list .mix-icon{flex:0 0 auto}.remix-rules{font-size:.62rem;color:var(--text-faint);white-space:nowrap}
 .daily-ranking-summary .summary-separator{margin-left:0;font-size:.73rem;color:var(--text-faint)}
 @media(max-width:600px){.daily-ranking-summary{padding-left:6px;padding-right:6px;gap:7px}.daily-ranking-summary .summary-gems{font-size:.8rem}}
@@ -1028,6 +1029,6 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
   </div>
 </div>
 
-<script src="boot.js?v=20261202-0008"></script>
+<script src="boot.js?v=20261203-0001"></script>
 </body>
 </html>
