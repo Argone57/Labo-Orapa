@@ -414,14 +414,19 @@ async function fetchActiveAttempt(){
   return activeAttempt;
 }
 async function beginActiveAttempt(target){
-  const result=await supabaseRpc('orapa_begin_active_attempt',{p_session_token:currentPlayerAccount.session_token,p_game_kind:target.kind,p_reference:target.reference,p_context:target.context||{},p_progress:target.progress||{}});
+  const result=target.kind==='dailyStreet'
+    ?await supabaseRpc('orapa_begin_daily_street',{p_session_token:currentPlayerAccount.session_token,p_daily_date:target.reference,p_context:target.context||{}})
+    :await supabaseRpc('orapa_begin_active_attempt',{p_session_token:currentPlayerAccount.session_token,p_game_kind:target.kind,p_reference:target.reference,p_context:target.context||{},p_progress:target.progress||{}});
   if(result?.accepted)activeAttempt=result.attempt||null;
   return result;
 }
 async function abandonServerAttempt(attempt=activeAttempt){
   if(!attempt?.attempt_id||!currentPlayerAccount?.session_token)return true;
   await flushActiveAttemptActions();
-  const result=await supabaseRpc(attempt.game_kind==='street'?'orapa_abandon_street_attempt':'orapa_abandon_active_attempt',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id});
+  if(attempt.game_kind==='dailyStreet'||attempt.game_kind==='street')await window.OrapaStreetPrototype?.flushStreetPendingActions(attempt);
+  const result=attempt.game_kind==='dailyStreet'
+    ?await supabaseRpc('orapa_finish_daily_street',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id,p_success:false,p_time_ms:0,p_abandoned:true})
+    :await supabaseRpc(attempt.game_kind==='street'?'orapa_abandon_street_attempt':'orapa_abandon_active_attempt',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id});
   if(result?.accepted&&attempt===activeAttempt)activeAttempt=null;
   return result?.accepted!==false;
 }
@@ -482,9 +487,9 @@ async function abandonCurrentLocalAttempt(){
   }catch(error){showErrorToast('Impossible d’abandonner la partie en cours. Vérifie ta connexion puis réessaie.');return false;}
 }
 function activeAttemptTypeLabel(attempt){
-  return attempt?.game_kind==='street'?'Orapa Street':attempt?.game_kind==='dailyRemix'?'Défi du jour remix':attempt?.game_kind==='daily'?'Défi du jour classique':attempt?.game_kind==='lost'?'Gemme perdue':attempt?.game_kind==='space'?'Orapa Space':attempt?.game_kind==='earthSky'?'Terre et Ciel':'Orapa Mine';
+  return attempt?.game_kind==='dailyStreet'?'Défi du jour Street':attempt?.game_kind==='street'?'Orapa Street':attempt?.game_kind==='dailyRemix'?'Défi du jour remix':attempt?.game_kind==='daily'?'Défi du jour classique':attempt?.game_kind==='lost'?'Gemme perdue':attempt?.game_kind==='space'?'Orapa Space':attempt?.game_kind==='earthSky'?'Terre et Ciel':'Orapa Mine';
 }
-function activeAttemptSentenceLabel(attempt){return attempt?.game_kind==='street'?'d’Orapa Street':attempt?.game_kind==='dailyRemix'?'du Défi du jour remix':attempt?.game_kind==='daily'?'du Défi du jour classique':attempt?.game_kind==='lost'?'de Gemme perdue':attempt?.game_kind==='space'?'d’Orapa Space':attempt?.game_kind==='earthSky'?'de Terre et Ciel':'d’Orapa Mine';}
+function activeAttemptSentenceLabel(attempt){return attempt?.game_kind==='dailyStreet'?'du Défi du jour Street':attempt?.game_kind==='street'?'d’Orapa Street':attempt?.game_kind==='dailyRemix'?'du Défi du jour remix':attempt?.game_kind==='daily'?'du Défi du jour classique':attempt?.game_kind==='lost'?'de Gemme perdue':attempt?.game_kind==='space'?'d’Orapa Space':attempt?.game_kind==='earthSky'?'de Terre et Ciel':'d’Orapa Mine';}
 function queueActiveAttemptAction(kind){
   if(!activeAttempt?.attempt_id||state.mode!=='solo'||state.soloOver||(!state.gridRanked&&!state.isDaily))return;
   pendingAttemptActions.push({kind,actionId:crypto.randomUUID(),attemptId:activeAttempt.attempt_id,progress:activeAttemptProgress()});
@@ -589,7 +594,7 @@ function formatShareText(e){
     ? formatDailyDate(e.dailyDate)
     : new Date(e.date).toLocaleDateString('fr-FR');
   if(e.isDaily){
-    return `Orapa Mine · Défi du jour ${e.dailyKind==='remix'?'remix':'classique'} · ${d}\n${e.name||'Anonyme'} - ${e.success===false?'😞':'🏅'} - ${e.cost} pts (${e.rayCount||0}🔦/${e.coordCount||0}📍)\nhttps://argone57.github.io/Orapa-Mine/`;
+    return `${e.dailyKind==='street'?'Orapa Street':'Orapa Mine'} · Défi du jour ${e.dailyKind==='street'?'Street':e.dailyKind==='remix'?'remix':'classique'} · ${d}\n${e.name||'Anonyme'} - ${e.success===false?'😞':'🏅'} - ${e.cost} pts (${e.rayCount||0}🔦/${e.coordCount||0}📍)\nhttps://argone57.github.io/Orapa-Mine/`;
   }
   const sharedGridId=publicGridId(e.gridId)||'?';
   const decoded = e.gridId ? decodeGridId(e.gridId) : null;
@@ -747,12 +752,12 @@ async function openPublicPlayerStats(accountId,fallbackName='Joueur'){
   title.textContent=`📊 ${fallbackName}`;total.textContent='';content.innerHTML='<div class="history-empty">Chargement des statistiques…</div>';modal.classList.add('open');
   try{
     let stats=publicPlayerStatsCache.get(accountId);
-    if(!stats){const [base,street]=await Promise.all([supabaseRpc('orapa_public_player_stats',{p_account_id:accountId}),supabaseRpc('orapa_public_player_street_stats',{p_account_id:accountId}).catch(()=>null)]);stats={...base,street};publicPlayerStatsCache.set(accountId,stats);}
+    if(!stats){const [base,street,dailyStreet]=await Promise.all([supabaseRpc('orapa_public_player_stats',{p_account_id:accountId}),supabaseRpc('orapa_public_player_street_stats',{p_account_id:accountId}).catch(()=>null),supabaseRpc('orapa_public_player_daily_street_stats',{p_account_id:accountId}).catch(()=>null)]);stats={...base,street,daily_street:dailyStreet};publicPlayerStatsCache.set(accountId,stats);}
     if(!modal.classList.contains('open'))return;
     title.textContent=`📊 ${stats.player_name||fallbackName}`;
-    const totalGames=[stats.daily_classic?.participations,stats.daily_remix?.participations,stats.mine?.played,stats.lost?.played,stats.space?.played,stats.earth_sky?.played,stats.street?.played].reduce((sum,value)=>sum+(Number(value)||0),0);
+    const totalGames=[stats.daily_classic?.participations,stats.daily_remix?.participations,stats.daily_street?.participations,stats.mine?.played,stats.lost?.played,stats.space?.played,stats.earth_sky?.played,stats.street?.played].reduce((sum,value)=>sum+(Number(value)||0),0);
     total.textContent=`${totalGames.toLocaleString('fr-FR')} partie${totalGames===1?'':'s'} jouée${totalGames===1?'':'s'}`;
-    content.innerHTML=accountStatisticsHtml(stats.daily_classic,stats.daily_remix,stats.mine,stats.lost,stats.space,stats.earth_sky,stats.street,[],stats.achievements);
+    content.innerHTML=accountStatisticsHtml(stats.daily_classic,stats.daily_remix,stats.mine,stats.lost,stats.space,stats.earth_sky,stats.street,[],stats.achievements,stats.daily_street);
   }catch(error){if(modal.classList.contains('open'))content.innerHTML=`<div class="account-error" style="display:block">${escapeHtml(error.message)}</div>`;}
 }
 let remoteDailyStatusCache = null;
@@ -1038,7 +1043,7 @@ function dailyAccountStatisticsPanel(st,id){
     <div class="account-stat"><b>${st?.best_time_ms==null?'—':formatDuration(st.best_time_ms)}</b>meilleur temps</div>
   </div></div>`;
 }
-function accountStatisticsHtml(st,remixStats,gridStats,lostStats,spaceStats,earthSkyStats,streetStats,achievementRows,achievementSummary=null){
+function accountStatisticsHtml(st,remixStats,gridStats,lostStats,spaceStats,earthSkyStats,streetStats,achievementRows,achievementSummary=null,dailyStreetStats=null){
   const visibleUnlocked=(achievementRows||[]).filter(row=>row.unlocked&&row.visibility!=='hidden');
   const achievementStats=achievementSummary?.hidden
     ? '<div class="account-stat"><b>—</b>masqués</div>'
@@ -1047,6 +1052,7 @@ function accountStatisticsHtml(st,remixStats,gridStats,lostStats,spaceStats,eart
   ${dailyAccountStatisticsPanel(st,'accountDailyClassicStats')}
   <h3 class="account-section-title">🧬 Défis du jour remix</h3>
   ${dailyAccountStatisticsPanel(remixStats,'accountDailyRemixStats')}
+  ${dailyStreetStats?`<h3 class="account-section-title">🏠 Défis du jour Street</h3>${dailyAccountStatisticsPanel(dailyStreetStats,'accountDailyStreetStats')}`:''}
   ${gridStats?`<h3 class="account-section-title">💎 Orapa Mine</h3><div class="account-stats-grid">
     <div class="account-stat"><b>${gridStats.played||0}</b>jouées</div>
     <div class="account-stat"><b>${gridStats.played?Math.round((gridStats.wins||0)/gridStats.played*100):0}%</b>réussite</div>
@@ -1069,7 +1075,7 @@ async function openAccountStatistics(){
   content.innerHTML='<div class="history-empty">Chargement des statistiques…</div>';
   try{
     await refreshAchievements();
-    const [st,remixStats,gridStats,lostStats,spaceStats,earthSkyStats,streetStats,achievementRows]=await Promise.all([
+    const [st,remixStats,gridStats,lostStats,spaceStats,earthSkyStats,streetStats,achievementRows,dailyStreetStats]=await Promise.all([
       loadMyAccountStats(),
       supabaseRpc('orapa_my_daily_remix_stats',{p_session_token:currentPlayerAccount.session_token}).catch(()=>null),
       supabaseRpc('orapa_my_grid_stats',{p_session_token:currentPlayerAccount.session_token}).catch(()=>null),
@@ -1077,12 +1083,13 @@ async function openAccountStatistics(){
       supabaseRpc('orapa_my_space_stats',{p_session_token:currentPlayerAccount.session_token}).catch(()=>null),
       supabaseRpc('orapa_my_earth_sky_stats',{p_session_token:currentPlayerAccount.session_token}).catch(()=>null),
       supabaseRpc('orapa_my_street_stats',{p_session_token:currentPlayerAccount.session_token}).catch(()=>null),
-      getAchievementCatalog(true).catch(()=>[])
+      getAchievementCatalog(true).catch(()=>[]),
+      supabaseRpc('orapa_my_daily_street_stats',{p_session_token:currentPlayerAccount.session_token}).catch(()=>null)
     ]);
-    const totalGames=[st?.participations,remixStats?.participations,gridStats?.played,lostStats?.played,spaceStats?.played,earthSkyStats?.played,streetStats?.played]
+    const totalGames=[st?.participations,remixStats?.participations,dailyStreetStats?.participations,gridStats?.played,lostStats?.played,spaceStats?.played,earthSkyStats?.played,streetStats?.played]
       .reduce((sum,value)=>sum+(Number(value)||0),0);
     totalLabel.textContent=`${totalGames} partie${totalGames===1?'':'s'} jouée${totalGames===1?'':'s'}`;
-    content.innerHTML=accountStatisticsHtml(st,remixStats,gridStats,lostStats,spaceStats,earthSkyStats,streetStats,achievementRows);
+    content.innerHTML=accountStatisticsHtml(st,remixStats,gridStats,lostStats,spaceStats,earthSkyStats,streetStats,achievementRows,null,dailyStreetStats);
   }catch(e){content.innerHTML=`<div class="account-error" style="display:block">${escapeHtml(e.message)}</div>`;}
 }
 function showAccountLogin(){
@@ -1243,7 +1250,7 @@ function showRenameAccount(){
     try{
       const d=await supabaseRpc('orapa_rename_profile',{p_session_token:currentPlayerAccount.session_token,p_pin:pin,p_new_name:name});
       savePlayerAccount({...currentPlayerAccount,display_name:d.display_name});
-      try{await supabaseRpc('orapa_sync_profile_name',{p_session_token:currentPlayerAccount.session_token});}catch(syncError){console.error('Synchronisation du pseudo impossible :',syncError);}
+      try{await supabaseRpc('orapa_sync_profile_name',{p_session_token:currentPlayerAccount.session_token});if(DAILY_STREET_ENABLED)await supabaseRpc('orapa_sync_daily_street_name',{p_session_token:currentPlayerAccount.session_token});}catch(syncError){console.error('Synchronisation du pseudo impossible :',syncError);}
       globalAllScoresCache=null;globalRankingCache={};showToast('Pseudo modifié');renderAccountHome();
     }catch(e){accountError('#accountRenameError',e.message);}
   };
@@ -1532,25 +1539,25 @@ async function openMyStreetGridHistory(){
 }
 async function openMyDailyHistory(kind='classic'){
   if(!currentPlayerAccount)return;
-  kind=kind==='remix'?'remix':'classic';
-  openGridDataShell('📅 Historique des défis',`<div class="daily-kind-tabs"><button id="accountDailyClassic" class="ghost${kind==='classic'?' active':''}">Classique</button><button id="accountDailyRemix" class="ghost${kind==='remix'?' active':''}">Remix</button></div><p>Défis du jour ${kind==='remix'?'remix':'classiques'} joués avec ce compte, chargés par 10.</p>`,true);
-  $('#accountDailyClassic').onclick=()=>openMyDailyHistory('classic');$('#accountDailyRemix').onclick=()=>openMyDailyHistory('remix');
+  kind=kind==='street'?'street':kind==='remix'?'remix':'classic';
+  openGridDataShell('📅 Historique des défis',`<div class="daily-kind-tabs"><button id="accountDailyClassic" class="ghost${kind==='classic'?' active':''}">Classique</button><button id="accountDailyRemix" class="ghost${kind==='remix'?' active':''}">Remix</button><button id="accountDailyStreet" class="ghost${kind==='street'?' active':''}">Street</button></div><p>Défis du jour ${kind==='street'?'Street':kind==='remix'?'remix':'classiques'} joués avec ce compte, chargés par 10.</p>`,true);
+  $('#accountDailyClassic').onclick=()=>openMyDailyHistory('classic');$('#accountDailyRemix').onclick=()=>openMyDailyHistory('remix');$('#accountDailyStreet').onclick=()=>openMyDailyHistory('street');
   const dailyState={rows:[],hasMore:true};
-  const loadPage=async()=>{const page=await supabaseRpc(kind==='remix'?'orapa_my_daily_remix_history':'orapa_my_daily_history',{p_session_token:currentPlayerAccount.session_token,p_limit:11,p_offset:dailyState.rows.length});const pageRows=Array.isArray(page)?page:[];dailyState.rows.push(...pageRows.slice(0,10));dailyState.hasMore=pageRows.length>10;};
+  const loadPage=async()=>{const page=await supabaseRpc(kind==='street'?'orapa_my_daily_street_history':kind==='remix'?'orapa_my_daily_remix_history':'orapa_my_daily_history',{p_session_token:currentPlayerAccount.session_token,p_limit:11,p_offset:dailyState.rows.length});const pageRows=Array.isArray(page)?page:[];dailyState.rows.push(...pageRows.slice(0,10));dailyState.hasMore=pageRows.length>10;};
   try{
     await loadPage();
     const renderDaily=()=>{
       const rows=dailyState.rows;
       const rowsHtml=rows.map((row,i)=>{
         const key=`daily-${kind}-history:${row.id}`,expanded=expandedScores.has(key),dateKey=String(row.daily_date).slice(0,10);
-        const layout=kind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
-        const pieces=kind==='remix'?remixPieceTypesHtml(Array.isArray(row.piece_types)&&row.piece_types.length?row.piece_types:(layout?.types||[]),16):(layout?gemFlagsEmojiLine(layout.flags.gray,layout.flags.onyx,layout.flags.sapphire):'');
+        const layout=kind==='street'?null:kind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
+        const pieces=kind==='street'?'🏠':kind==='remix'?remixPieceTypesHtml(Array.isArray(row.piece_types)&&row.piece_types.length?row.piece_types:(layout?.types||[]),16):(layout?gemFlagsEmojiLine(layout.flags.gray,layout.flags.onyx,layout.flags.sapphire):'');
         const outcome=row.abandoned?'Tentative abandonnée · ':'';
-        const extra=kind==='remix'?{isDaily:true,dailyDate:dateKey,dailyKind:'remix',includeGray:!!layout?.types?.includes('gray'),includeOnyx:!!layout?.types?.includes('onyx'),includeSapphire:!!layout?.types?.includes('sapphire'),includeBlackHole:!!layout?.types?.includes('spaceBlackHole'),includeWormhole:!!layout?.types?.includes('spaceWormhole')}:{isDaily:true,dailyDate:dateKey,dailyKind:'classic',includeGray:!!layout?.flags?.gray,includeOnyx:!!layout?.flags?.onyx,includeSapphire:!!layout?.flags?.sapphire};
-        const myludoAttribute=row.abandoned?'':myludoHistoryEntryAttribute(row,kind==='remix'?'dailyLab':'classic',extra);
+        const extra=kind==='street'?{isDaily:true,dailyDate:dateKey,dailyKind:'street'}:kind==='remix'?{isDaily:true,dailyDate:dateKey,dailyKind:'remix',includeGray:!!layout?.types?.includes('gray'),includeOnyx:!!layout?.types?.includes('onyx'),includeSapphire:!!layout?.types?.includes('sapphire'),includeBlackHole:!!layout?.types?.includes('spaceBlackHole'),includeWormhole:!!layout?.types?.includes('spaceWormhole')}:{isDaily:true,dailyDate:dateKey,dailyKind:'classic',includeGray:!!layout?.flags?.gray,includeOnyx:!!layout?.flags?.onyx,includeSapphire:!!layout?.flags?.sapphire};
+        const myludoAttribute=row.abandoned?'':myludoHistoryEntryAttribute(row,kind==='street'?'street':kind==='remix'?'dailyLab':'classic',extra);
         return `<div class="ranking-row account-daily-row${expanded?' expanded':''}" data-daily-index="${i}"><div class="ranking-row-top"><span class="account-result-position"><span class="solo-result-mark ${row.success?'win':'fail'}">${row.success?'✓':'✕'}</span><b>#${row.rank}</b></span><span class="ranking-date">${shortFrenchDate(dateKey)}</span><span class="ranking-gems">${pieces}</span><span class="ranking-points">${row.cost} pts</span></div>${expanded?`<div class="ranking-row-detail">${outcome}${row.ray_count} 🔦 + ${row.coord_count} 📍 · ${formatDuration(row.time_ms)}</div><div class="controls ranking-compact-actions daily-history-actions"${myludoAttribute}><button class="daily-history-summary ghost" data-daily-index="${i}">📋 Résumé</button></div>`:''}</div>`;
       }).join('');
-      $('#gridDataContent').innerHTML=(rowsHtml||`<div class="history-empty">Aucun défi du jour ${kind==='remix'?'remix':'classique'} joué avec ce compte.</div>`)+(dailyState.hasMore?'<button id="dailyHistoryLoadMore" class="ghost solo-load-more">Afficher les résultats suivants</button>':'');
+      $('#gridDataContent').innerHTML=(rowsHtml||`<div class="history-empty">Aucun défi du jour ${kind==='street'?'Street':kind==='remix'?'remix':'classique'} joué avec ce compte.</div>`)+(dailyState.hasMore?'<button id="dailyHistoryLoadMore" class="ghost solo-load-more">Afficher les résultats suivants</button>':'');
       $('#gridDataContent').querySelectorAll('.account-daily-row').forEach(el=>el.onclick=ev=>{if(ev.target.closest('button'))return;const row=rows[Number(el.dataset.dailyIndex)],key=`daily-${kind}-history:${row.id}`;expandedScores.has(key)?expandedScores.delete(key):expandedScores.add(key);renderDaily();});
       $('#gridDataContent').querySelectorAll('.daily-history-summary').forEach(btn=>btn.onclick=()=>{const row=rows[Number(btn.dataset.dailyIndex)];navigator.clipboard?.writeText(formatShareText({name:currentPlayerAccount.display_name,cost:row.cost,rayCount:row.ray_count,coordCount:row.coord_count,timeMs:row.time_ms,dailyDate:String(row.daily_date).slice(0,10),dailyKind:kind,isDaily:true,date:new Date(row.played_at).getTime(),success:row.success})).then(()=>showToast('Résumé copié !'));});
       const more=$('#dailyHistoryLoadMore');if(more)more.onclick=async()=>{more.disabled=true;more.textContent='Chargement…';try{await loadPage();renderDaily();}catch(error){showErrorToast(`Chargement impossible : ${error.message}`);more.disabled=false;more.textContent='Afficher les résultats suivants';}};
@@ -2106,8 +2113,9 @@ async function authoritativeDailyRank(result,dateKey,kind='classic'){
 }
 let globalAllScoresCache = null;
 let globalAllRemixScoresCache=null;
+let globalAllStreetDailyScoresCache=null;
 async function fetchAllGlobalScores(force=false,kind=dailyRankingKind){
-  const remix=kind==='remix',cache=remix?globalAllRemixScoresCache:globalAllScoresCache;
+  const street=kind==='street',remix=kind==='remix',cache=street?globalAllStreetDailyScoresCache:remix?globalAllRemixScoresCache:globalAllScoresCache;
   if(!force && cache) return cache;
   const all=[];
   const pageSize=1000;
@@ -2116,7 +2124,7 @@ async function fetchAllGlobalScores(force=false,kind=dailyRankingKind){
       select:'id,daily_date,player_id,player_name,success,cost,ray_count,coord_count,time_ms,created_at',
       order:'daily_date.desc,created_at.asc'
     });
-    const response=await fetch(`${SUPABASE_URL}/rest/v1/${remix?'daily_remix_scores':'daily_scores'}?${query}`,{
+    const response=await fetch(`${SUPABASE_URL}/rest/v1/${street?'daily_street_scores':remix?'daily_remix_scores':'daily_scores'}?${query}`,{
       headers:supabaseHeaders({Range:`${start}-${start+pageSize-1}`})
     });
     if(!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -2124,7 +2132,7 @@ async function fetchAllGlobalScores(force=false,kind=dailyRankingKind){
     all.push(...rows);
     if(rows.length<pageSize) break;
   }
-  if(remix)globalAllRemixScoresCache=all;else globalAllScoresCache=all;
+  if(street)globalAllStreetDailyScoresCache=all;else if(remix)globalAllRemixScoresCache=all;else globalAllScoresCache=all;
   return all;
 }
 
@@ -3602,7 +3610,7 @@ function myludoPayloadForEntry(entry,preferences,providedOptionSource=null){
     gameId,
     gameVariant:entry.gameVariant||'classic',
     isDaily:!!entry.isDaily,
-    dedupeReference:entry.isDaily?`daily:${entry.dailyKind==='remix'?'remix':'classic'}:${entry.dailyDate||localDateKey(entry.date)}`:(publicGridId(entry.gridId)||''),
+    dedupeReference:entry.isDaily?`daily:${entry.dailyKind==='street'?'street':entry.dailyKind==='remix'?'remix':'classic'}:${entry.dailyDate||localDateKey(entry.date)}`:(publicGridId(entry.gridId)||''),
     solo:true,
     online:true,
     win:!!entry.success,
@@ -5322,6 +5330,7 @@ function showGame(){
 async function resumeServerAttempt(attempt){
   if(!attempt)return;
   activeAttempt=attempt;
+  if(attempt.game_kind==='dailyStreet')return window.OrapaStreetPrototype?.openDaily(attempt);
   if(attempt.game_kind==='dailyRemix')return startDailyLabChallenge(attempt);
   if(attempt.game_kind==='daily')return startDailyChallenge(attempt);
   if(attempt.game_kind==='lost')return startLostGame(attempt.reference);
@@ -5996,7 +6005,8 @@ function renderDailyStatusLine(status,kind=status?.kind||'classic'){
     const abandoned=status.attempt?.result==='abandoned';
     if(status.canReview&&!abandoned)button.classList.add('review-available');
     else button.classList.add('already-played');
-    detail.textContent=abandoned?'Tentative abandonnée':(status.canReview?'Revoir la grille':'Déjà joué');
+    const outcome=status.attempt?.result==='win'?'réussi 🏆':'raté 💥';
+    detail.textContent=`Déjà joué (${outcome})${status.canReview&&!abandoned?' · Revoir la grille':''}`;
   }else{
     if(!dailyTriforceState.checked||(kind==='remix'&&!dailyTriforceState.spaceStudentChecked)){
       button.classList.add('prerequisite-checking');
@@ -6012,15 +6022,7 @@ function renderDailyStatusLine(status,kind=status?.kind||'classic'){
       }else detail.textContent='🔒 Succès Triforce requis';
     }else detail.textContent='Une seule tentative aujourd’hui';
   }
-  const messages=[];
-  for(const dailyKind of ['classic','remix']){
-    const current=dailyStatusToday(dailyKind);
-    if(!current.alreadyPlayed)continue;
-    const label=dailyKind==='remix'?'Remix':'Classique';
-    messages.push(current.attempt?.result==='abandoned'?`${label} : tentative abandonnée.`:`${label} : déjà joué (${current.attempt?.result==='win'?'réussi 🏆':'raté 💥'}).`);
-  }
-  line.innerHTML=messages.map(message=>`<span class="daily-status-item">${escapeHtml(message)}</span>`).join('');
-  line.style.display=messages.length?'block':'none';
+  line.textContent='';line.style.display='none';
   if($('#soloChoiceModal').classList.contains('open'))updateSoloChoiceViewportHeight();
 }
 function renderDailyActiveAttemptLabels(){
@@ -6081,6 +6083,20 @@ function openStreetTutorialPrerequisiteModal(checkError=false){
   $('#triforcePrerequisiteAchievement').style.display='none';
   $('#triforcePrerequisiteRetry').style.display=checkError?'':'none';
   $('#triforcePrerequisiteModal').classList.add('open');
+}
+const DAILY_STREET_FIRST_DATE='2026-12-03';
+const DAILY_STREET_ENABLED=true;
+let dailyStreetStatus=null;
+async function refreshDailyStreetStatus(){
+  if(!currentPlayerAccount?.session_token)return null;
+  dailyStreetStatus=await supabaseRpc('orapa_daily_street_status',{p_session_token:currentPlayerAccount.session_token,p_daily_date:parisDateKey()});
+  const button=$('#soloChoiceDailyStreet'),detail=button.querySelector('small'),score=dailyStreetStatus?.score;
+  button.classList.remove('review-available','already-played','in-progress','prerequisite-locked');
+  if(score){const review=!score.abandoned&&!!window.OrapaStreetPrototype?.canReviewDaily(parisDateKey());button.classList.add(review?'review-available':'already-played');detail.textContent=`Déjà joué (${score.success?'réussi 🏆':'raté 💥'})${review?' · Revoir la grille':''}`;}
+  else if(dailyStreetStatus?.attempt){button.classList.add('in-progress');detail.textContent='Continuer';}
+  else if(!dailyStreetStatus?.tutorial_completed){button.classList.add('prerequisite-locked');detail.textContent='🔒 Tutoriel Street v2 requis';}
+  else detail.textContent='Une seule tentative aujourd’hui';
+  return dailyStreetStatus;
 }
 function openEarthSkyPrerequisiteModal(checkError=false){
   prerequisiteModalContext='earth_sky';
@@ -6185,6 +6201,7 @@ async function openSoloChoiceModal(){
     line.style.display='block';
     try{
       await refreshDailyOverview();
+      if(DAILY_STREET_ENABLED)await refreshDailyStreetStatus();
     }catch(error){
       if($('#soloChoiceModal').classList.contains('open')){renderDailyStatusLine(dailyStatusToday('classic'),'classic');renderDailyStatusLine(dailyStatusToday('remix'),'remix');}
     }
@@ -6199,6 +6216,25 @@ $('#soloChoiceCancel').addEventListener('click', closeSoloChoiceModal);
 $('#soloChoiceModal').addEventListener('click', e=>{ if(e.target.id==='soloChoiceModal') closeSoloChoiceModal(); });
 window.addEventListener('resize',updateSoloChoiceViewportHeight);
 window.visualViewport?.addEventListener('resize',updateSoloChoiceViewportHeight);
+function closeDailyStreetRules(){ $('#dailyStreetRulesModal').classList.remove('open');document.body.classList.remove('solo-menu-open'); }
+$('#soloChoiceDailyStreet').addEventListener('click',async()=>{
+  if(!currentPlayerAccount?.session_token){closeSoloChoiceModal();openAccountModal();return;}
+  if(parisDateKey()<DAILY_STREET_FIRST_DATE){
+    let incomplete=false;try{const status=await supabaseRpc('orapa_street_v2_tutorial_status',{p_session_token:currentPlayerAccount.session_token});incomplete=status?.completed===false;}catch(_error){}
+    $('#dailyStreetRulesMessage').textContent='Le défi Street sera disponible à partir de demain 😉'+(incomplete?' Vous pouvez déjà terminer le tutoriel Street v2 pour en débloquer l’accès.':'');
+    $('#dailyStreetRulesDetails').hidden=true;$('#startDailyStreet').hidden=true;closeSoloChoiceModal();$('#dailyStreetRulesModal').classList.add('open');return;
+  }
+  try{await refreshDailyStreetStatus();}catch(error){showErrorToast('Impossible de vérifier le défi Street : '+error.message);return;}
+  if(dailyStreetStatus?.score){if(!dailyStreetStatus.score.abandoned&&window.OrapaStreetPrototype?.reviewDaily(parisDateKey()))return;showToast(dailyStreetStatus.score.abandoned?'Cette tentative a été abandonnée.':'Ce défi a été terminé sur un autre navigateur.');return;}
+  if(!await verifyStreetTutorialPrerequisite(true))return;
+  if(dailyStreetStatus?.attempt){await window.OrapaStreetPrototype?.openDaily(dailyStreetStatus.attempt);return;}
+  $('#dailyStreetRulesMessage').textContent='Une grille quotidienne de 5 à 8 pièces mêlant pièces Street v2 et prototypes.';
+  $('#dailyStreetRulesDetails').hidden=false;$('#startDailyStreet').hidden=false;closeSoloChoiceModal();$('#dailyStreetRulesModal').classList.add('open');
+});
+$('#startDailyStreet').addEventListener('click',async()=>{const button=$('#startDailyStreet');button.disabled=true;try{if(await window.OrapaStreetPrototype?.openDaily())closeDailyStreetRules();}finally{button.disabled=false;}});
+$('#closeDailyStreetRules').addEventListener('click',()=>{closeDailyStreetRules();openSoloChoiceModal();});
+$('#cancelDailyStreetRules').addEventListener('click',()=>{closeDailyStreetRules();openSoloChoiceModal();});
+$('#dailyStreetRulesModal').addEventListener('click',event=>{if(event.target.id==='dailyStreetRulesModal'){closeDailyStreetRules();openSoloChoiceModal();}});
 $('#soloChoiceDaily').addEventListener('click', async()=>{
   try{await refreshDailyStatusFromSupabase();}catch(error){}
   const status=dailyStatusToday();
@@ -6632,6 +6668,16 @@ function globalEntryToLocal(e,kind=dailyRankingKind){
     date:new Date(e.created_at).getTime(), dailyDate:e.daily_date, dailyKind:kind, isDaily:true
   };
 }
+async function fetchGlobalDailyStreetScores(dateKey){
+  const rows=[];
+  for(let offset=0;;offset+=1000){
+    const query=new URLSearchParams({select:'id,daily_date,player_id,player_name,success,cost,ray_count,coord_count,time_ms,created_at,abandoned',daily_date:`eq.${dateKey}`,order:'success.desc,cost.asc,time_ms.asc,created_at.asc,id.asc'});
+    const response=await fetch(`${SUPABASE_URL}/rest/v1/daily_street_scores?${query}`,{headers:supabaseHeaders({Range:`${offset}-${offset+999}`})});
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const page=await response.json();rows.push(...page);if(page.length<1000)break;
+  }
+  return rows;
+}
 async function renderGlobalRanking(dateKey, force=false){
   const el = $('#rankingList');
   const token = `${dateKey}:${Date.now()}`;
@@ -6639,11 +6685,11 @@ async function renderGlobalRanking(dateKey, force=false){
   globalRankingLoading = true;
   el.innerHTML = '<div class="history-empty">🌍 Chargement du classement global…</div>';
   try{
-    const rows = dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey, force);
+    const rows = dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey, force);
     if(el.dataset.renderToken!==token || rankingView!=='global') return;
     const myAccountId = currentPlayerAccount?.id;
-    const layout = dailyRankingKind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
-    const gems = dailyRankingKind==='remix'?remixPieceTypesHtml(layout?.types||[],17):(layout ? gemFlagsEmojiLine(layout.flags.gray, layout.flags.onyx, layout.flags.sapphire) : '');
+    const layout = dailyRankingKind==='street'?null:dailyRankingKind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
+    const gems = dailyRankingKind==='street'?'':dailyRankingKind==='remix'?remixPieceTypesHtml(layout?.types||[],17):(layout ? gemFlagsEmojiLine(layout.flags.gray, layout.flags.onyx, layout.flags.sapphire) : '');
     if(rows.length===0){
       el.innerHTML = `${gems?`<div class="global-ranking-summary daily-ranking-summary ${dailyRankingKind==='remix'?'remix-summary':'classic-summary'}"><span>${dailyRankingKind==='remix'?'Pièces du jour':'Configuration du jour'}</span><span class="summary-gems">${gems}</span></div>`:''}<div class="history-empty">Aucun score global enregistré pour ce défi.</div>`;
       return;
@@ -6773,10 +6819,10 @@ async function renderGlobalStatsView(force=false){
   try{
     if(globalStatsMode==='daily'){
       const dateKey=dateSelect.value || parisDateKey();
-      const rows=dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey,force);
+      const rows=dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey,force);
       if(!modal.classList.contains('open')) return;
       globalStatsRows=rows;
-      content.innerHTML=`<div class="stats-daily-heading"><h3>Défi du jour ${dailyRankingKind==='remix'?'remix':'classique'} du ${formatStatsDate(dateKey)}</h3><div class="stats-daily-nav"><button id="globalStatsDatePrevious" class="ranking-date-step" type="button" aria-label="Jour précédent">&lt;</button><button id="globalStatsDateNext" class="ranking-date-step" type="button" aria-label="Jour suivant"${dateKey>=parisDateKey()?' disabled':''}>&gt;</button><label class="ranking-date-picker-wrap stats-date-picker-wrap" aria-label="Choisir une autre date"><span aria-hidden="true">&#128197;</span><input id="globalStatsDatePicker" class="ranking-date-picker" type="date" value="${dateKey}" max="${parisDateKey()}"></label></div></div>${rows.length ? statsSummaryCards(rows)+statsDetails(rows)+statsPlayerButtons(rows,true) : '<div class="history-empty">Aucune participation pour cette date.</div>'}`;
+      content.innerHTML=`<div class="stats-daily-heading"><h3>Défi du jour ${dailyRankingKind==='street'?'Street':dailyRankingKind==='remix'?'remix':'classique'} du ${formatStatsDate(dateKey)}</h3><div class="stats-daily-nav"><button id="globalStatsDatePrevious" class="ranking-date-step" type="button" aria-label="Jour précédent">&lt;</button><button id="globalStatsDateNext" class="ranking-date-step" type="button" aria-label="Jour suivant"${dateKey>=parisDateKey()?' disabled':''}>&gt;</button><label class="ranking-date-picker-wrap stats-date-picker-wrap" aria-label="Choisir une autre date"><span aria-hidden="true">&#128197;</span><input id="globalStatsDatePicker" class="ranking-date-picker" type="date" value="${dateKey}" max="${parisDateKey()}"></label></div></div>${rows.length ? statsSummaryCards(rows)+statsDetails(rows)+statsPlayerButtons(rows,true) : '<div class="history-empty">Aucune participation pour cette date.</div>'}`;
       const changeStatsDate=nextDate=>{if(nextDate>parisDateKey())return;if(![...dateSelect.options].some(option=>option.value===nextDate))dateSelect.add(new Option(formatStatsDate(nextDate),nextDate));dateSelect.value=nextDate;renderGlobalStatsView();};
       $('#globalStatsDatePrevious').onclick=()=>changeStatsDate(shiftDateKey(dateKey,-1));
       $('#globalStatsDateNext').onclick=()=>changeStatsDate(shiftDateKey(dateKey,1));
@@ -7043,8 +7089,10 @@ $('#rankingTabSolo').addEventListener('click', ()=> setRankingView('solo'));
 $('#rankingTabDaily').addEventListener('click', ()=> setRankingView('grids'));
 $('#rankingTabGlobal').addEventListener('click', ()=> setRankingView('global'));
 $('#rankingTabAchievements').addEventListener('click', ()=> setRankingView('achievements'));
-$('#dailyRankingClassic').addEventListener('click',()=>{dailyRankingKind='classic';$('#dailyRankingClassic').classList.add('active');$('#dailyRankingRemix').classList.remove('active');renderRankingList();});
-$('#dailyRankingRemix').addEventListener('click',()=>{dailyRankingKind='remix';$('#dailyRankingRemix').classList.add('active');$('#dailyRankingClassic').classList.remove('active');renderRankingList();});
+function setDailyRankingKind(kind){dailyRankingKind=kind;$('#dailyRankingClassic').classList.toggle('active',kind==='classic');$('#dailyRankingRemix').classList.toggle('active',kind==='remix');$('#dailyRankingStreet').classList.toggle('active',kind==='street');}
+$('#dailyRankingClassic').addEventListener('click',()=>{setDailyRankingKind('classic');renderRankingList();});
+$('#dailyRankingRemix').addEventListener('click',()=>{setDailyRankingKind('remix');renderRankingList();});
+$('#dailyRankingStreet').addEventListener('click',()=>{setDailyRankingKind('street');renderRankingList();});
 $('#achievementListTab').addEventListener('click',()=>{achievementMode='list';renderAchievementsRankingView();});
 $('#achievementRankingTab').addEventListener('click',()=>{achievementMode='ranking';renderAchievementsRankingView();});
 function selectGridCatalogMode(mode){
@@ -7092,9 +7140,7 @@ $('#rankingsFab').addEventListener('click', ()=>{
   $('#rankingsModal').classList.add('open');
 });
 function openDailyRankingView(kind='classic',dateKey=parisDateKey()){
-  dailyRankingKind=kind==='remix'?'remix':'classic';
-  $('#dailyRankingClassic').classList.toggle('active',dailyRankingKind==='classic');
-  $('#dailyRankingRemix').classList.toggle('active',dailyRankingKind==='remix');
+  setDailyRankingKind(kind==='street'?'street':kind==='remix'?'remix':'classic');
   setRankingView('global');selectGlobalRankingDate(dateKey);$('#rankingsModal').classList.add('open');
 }
 function closeRankingsModal(){achievementExpanded.clear();expandedScores.clear();$('#rankingsModal').classList.remove('open');}
