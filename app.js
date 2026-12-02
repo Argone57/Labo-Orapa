@@ -634,7 +634,8 @@ const DAILY_REMIX_FINAL_SNAPSHOTS_KEY = `${LOCAL_STORAGE_PREFIX}DailyRemixFinalS
 // indépendant du compte : chaque navigateur garde sa propre dernière visite.
 const UPDATES_READ_KEY = `${LOCAL_STORAGE_PREFIX}UpdatesReadV2`;
 const GAME_UPDATES = [
-  {id:'streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026 !\n \n Petit ajout pour le mode Masquer les cases, vous pouvez "glisser" pour masquer plusieurs cases.'},
+  {id:'Defi-streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026.'},
+  {id:'Masquage-20261202',date:'02/12/2026',title:'Petit ajout pour le mode Masquer les cases, vous pouvez "glisser" pour masquer plusieurs cases.'},
   {id:'streetv2-20261125',date:'25/11/2026',title:'Orapa Street v2 vient d\'arriver !\nLes règles officielles (avec une exception) ainsi que les nouvelles pièces remplacent les anciennes.\n\nBientôt, un nouveau défi ;)'},
   {id:'pc-shortcuts-20261120',date:'20/11/2026',title:'2 nouveautés sur PC\n Clic droit sur une case de la grille permet de la masquer/réafficher.\n Le mode peut également être activé/désactivé avec la touche Tab.\n Pour Orapa Street, clic droit sur une flèche/case permet d\'afficher directement l\'onde de test (y compris sur les moitiés des cases autour de la grille)'},
   {id:'street-20261001',date:'01/10/2026',title:'Nouveau mode de jeu : Orapa Street. A noter que tout est basé sur la seule image existante à ce jour donc il est possible que toutes les règles ne soient pas respectées.'},
