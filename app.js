@@ -3680,6 +3680,7 @@ function openVictoryModal(){
   const resultAlreadyRecorded=state.gridUnrankedReason==='already_played';
   $('#btnVictoryCopySummary').style.display=resultAlreadyRecorded?'none':'';
   $('#btnVictoryCopyId').style.display=state.isDaily?'none':'';
+  $('#btnVictorySolo').style.display=state.isDaily?'':'none';
   $('#btnVictoryCopyId').textContent='📋 Copier ID';
   $('#victoryActions').dataset.orapaMyludoResult=resultAlreadyRecorded?'false':'true';
   document.dispatchEvent(new Event('orapa:myludo-buttons-refresh'));
@@ -5257,7 +5258,7 @@ function toggleDraftCell(r,c,cellEl){
   cellEl?.classList.toggle('draft-empty',!!state.draftEmptyCells[key]);
   saveState();
 }
-// Un geste ne modifie chaque case qu'une fois, même si le pointeur y repasse.
+// Repasser sur une case pendant le même geste inverse à nouveau son état.
 function installDraftDrag(board,{enabled,cellAt,toggle}){
   if(!board||board.dataset.draftDragInstalled)return;
   board.dataset.draftDragInstalled='true';
@@ -5270,15 +5271,15 @@ function installDraftDrag(board,{enabled,cellAt,toggle}){
     return null;
   };
   const visit=(x,y)=>{
-    const cell=cellFromPoint(x,y);if(!cell)return;
+    const cell=cellFromPoint(x,y);if(!cell){gesture.lastKey=null;return;}
     const key=cell.dataset.cell??`${cell.dataset.row},${cell.dataset.col}`;
-    if(gesture.visited.has(key))return;
-    gesture.visited.add(key);toggle(cell);
+    if(gesture.lastKey===key)return;
+    gesture.lastKey=key;toggle(cell);
   };
   board.addEventListener('pointerdown',event=>{
     const right=event.pointerType!=='touch'&&event.button===2;
     if(gesture||!enabled(right)||(!right&&event.button!==0)||!cellFromPoint(event.clientX,event.clientY))return;
-    gesture={pointerId:event.pointerId,right,visited:new Set(),x:event.clientX,y:event.clientY};
+    gesture={pointerId:event.pointerId,right,lastKey:null,x:event.clientX,y:event.clientY};
     if(right)suppressContext=true;else suppressClick=true;
     event.preventDefault();event.stopPropagation();
     try{board.setPointerCapture(event.pointerId);}catch(_error){}
@@ -5447,6 +5448,11 @@ async function enterSolo(){
   }
 }
 $('#homeSolo').addEventListener('click', enterSolo);
+$('#btnVictorySolo').addEventListener('click',()=>{
+  if(!state.isDaily||!state.soloOver)return;
+  $('#victoryModal').classList.remove('open');
+  resetAll();showHome();void enterSolo();
+});
 async function activeSoloGridIsAllowed(){
   if(state.mode!=='solo'||state.isDaily||!state.gridId||!currentPlayerAccount?.session_token)return true;
   try{

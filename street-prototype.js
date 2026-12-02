@@ -1473,12 +1473,13 @@
   function ensureStreetModal(){
     let backdrop=byId('streetResultModal');if(backdrop)return backdrop;
     backdrop=document.createElement('div');backdrop.id='streetResultModal';backdrop.className='modal-backdrop';
-    backdrop.innerHTML='<div class="modal"><button class="close-x" id="streetResultClose">×</button><h2 id="streetResultTitle"></h2><p id="streetResultMessage"></p><div class="ranking-row-detail" id="streetResultScore" style="margin-left:0;font-size:.85rem;"></div><div id="streetResultRank" style="margin-top:4px;color:var(--gold-bright);font-size:.83rem;"></div><div class="ranking-row-id" style="margin-left:0;margin-top:12px;"><span id="streetResultIdLabel">Grille : </span><b id="streetResultId"></b></div><div id="streetResultActions" class="controls victory-actions" data-orapa-myludo-result="false" style="justify-content:flex-end;margin-top:16px;"><button class="primary" id="streetResultRanking">🏆 Classement</button><button class="ghost" id="streetResultCopyId">📋 Copier ID</button><button class="ghost" id="streetResultCopy">📋 Copier résumé</button></div></div>';
+    backdrop.innerHTML='<div class="modal"><button class="close-x" id="streetResultClose">×</button><h2 id="streetResultTitle"></h2><p id="streetResultMessage"></p><div class="ranking-row-detail" id="streetResultScore" style="margin-left:0;font-size:.85rem;"></div><div id="streetResultRank" style="margin-top:4px;color:var(--gold-bright);font-size:.83rem;"></div><div class="ranking-row-id" style="margin-left:0;margin-top:12px;"><span id="streetResultIdLabel">Grille : </span><b id="streetResultId"></b></div><div id="streetResultActions" class="controls victory-actions" data-orapa-myludo-result="false" style="justify-content:flex-end;margin-top:16px;"><button class="primary" id="streetResultRanking">🏆 Classement</button><button class="ghost" id="streetResultCopyId">📋 Copier ID</button><button class="ghost" id="streetResultCopy">📋 Copier résumé</button><button class="ghost" id="streetResultSolo" style="display:none">🎮 Jouer en solo</button></div></div>';
     document.body.appendChild(backdrop);
     byId('streetResultClose').onclick=()=>backdrop.classList.remove('open');
     backdrop.addEventListener('click',event=>{if(event.target===backdrop)backdrop.classList.remove('open');});
     byId('streetResultCopyId').onclick=()=>{const id=publicGridId(state.gridId);navigator.clipboard?.writeText(id).then(()=>showToast('Identifiant copié : '+id));};
     byId('streetResultCopy').onclick=()=>navigator.clipboard?.writeText(streetSummary()).then(()=>showToast('Résumé copié !'));
+    byId('streetResultSolo').onclick=()=>{if(!state.isDailyStreet||!state.over)return;backdrop.classList.remove('open');close(true);void enterSolo();};
     byId('streetResultRanking').onclick=()=>{backdrop.classList.remove('open');if(state.isDailyStreet)openDailyRankingView('street',state.dailyDate);else openStreetRanking(state.gridId,false,true);};
     return backdrop;
   }
@@ -1498,6 +1499,7 @@
     byId('streetResultId').textContent=state.isDailyStreet?`Défi du jour Street · ${state.dailyDate.split('-').reverse().join('/')}`:`Orapa Street · ${publicGridId(state.gridId)}`;
     byId('streetResultIdLabel').hidden=!!state.isDailyStreet;
     byId('streetResultCopyId').style.display=state.isDailyStreet?'none':'';
+    byId('streetResultSolo').style.display=state.isDailyStreet?'':'none';
     byId('streetResultRanking').style.display='';
     modal.classList.add('open');
   }

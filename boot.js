@@ -8,7 +8,7 @@
  */
 (function(){
   'use strict';
-  const FALLBACK_VERSION='20261202-0004';
+  const FALLBACK_VERSION='20261202-0006';
 
   function scriptUrl(file,version){
     return `${file}?v=${encodeURIComponent(version)}`;
