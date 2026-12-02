@@ -7221,6 +7221,14 @@ $('#rankingConfigSelect').addEventListener('change', ()=>{
   }
   renderRankingList();
 });
+// Chrome n'ouvre pas toujours le calendrier natif sur toute la surface de
+// l'input date. Le conteneur entier reste utilisable, y compris dans les stats.
+document.addEventListener('click',event=>{
+  const wrap=event.target.closest?.('.ranking-date-picker-wrap');
+  const picker=wrap?.querySelector('input.ranking-date-picker');
+  if(!picker||typeof picker.showPicker!=='function')return;
+  try{picker.showPicker();event.preventDefault();}catch(_error){/* Laisser le comportement natif sur les navigateurs non compatibles. */}
+});
 $('#rankingDatePicker').addEventListener('change',()=>{
   const dateKey=$('#rankingDatePicker').value;
   selectGlobalRankingDate(dateKey);
