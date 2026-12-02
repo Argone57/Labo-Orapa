@@ -5280,7 +5280,7 @@ function installDraftDrag(board,{enabled,cellAt,toggle}){
     const right=event.pointerType!=='touch'&&event.button===2;
     if(gesture||!enabled(right)||(!right&&event.button!==0)||!cellFromPoint(event.clientX,event.clientY))return;
     gesture={pointerId:event.pointerId,right,lastKey:null,x:event.clientX,y:event.clientY};
-    if(right)suppressContext=true;else suppressClick=true;
+    if(right)suppressContext=gesture;else suppressClick=true;
     event.preventDefault();event.stopPropagation();
     try{board.setPointerCapture(event.pointerId);}catch(_error){}
     visit(event.clientX,event.clientY);
@@ -5295,12 +5295,12 @@ function installDraftDrag(board,{enabled,cellAt,toggle}){
   const finish=event=>{
     if(!gesture||gesture.pointerId!==event.pointerId)return;
     try{if(board.hasPointerCapture(event.pointerId))board.releasePointerCapture(event.pointerId);}catch(_error){}
-    const right=gesture.right;gesture=null;
-    setTimeout(()=>{if(right)suppressContext=false;else suppressClick=false;},right?1000:100);
+    const finishedGesture=gesture,right=gesture.right;gesture=null;
+    setTimeout(()=>{if(right){if(suppressContext===finishedGesture)suppressContext=false;}else suppressClick=false;},right?1000:100);
   };
   window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);
   board.addEventListener('click',event=>{if(!suppressClick)return;suppressClick=false;event.preventDefault();event.stopImmediatePropagation();},true);
-  board.addEventListener('contextmenu',event=>{if(!suppressContext)return;suppressContext=false;event.preventDefault();event.stopImmediatePropagation();},true);
+  board.addEventListener('contextmenu',event=>{if(!suppressContext)return;event.preventDefault();event.stopImmediatePropagation();},true);
 }
 installDraftDrag(document.getElementById('board'),{
   enabled:right=>state.mode==='solo'&&!state.soloOver&&!tutorialActive&&(right||draftModeActive),
