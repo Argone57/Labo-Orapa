@@ -427,6 +427,7 @@ async function abandonServerAttempt(attempt=activeAttempt){
   const result=attempt.game_kind==='dailyStreet'
     ?await supabaseRpc('orapa_finish_daily_street',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id,p_success:false,p_time_ms:0,p_abandoned:true})
     :await supabaseRpc(attempt.game_kind==='street'?'orapa_abandon_street_attempt':'orapa_abandon_active_attempt',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id});
+  if(result?.accepted&&attempt.game_kind==='dailyStreet')invalidateDailyStreetRanking(attempt.reference);
   if(result?.accepted&&attempt===activeAttempt)activeAttempt=null;
   return result?.accepted!==false;
 }
@@ -634,6 +635,7 @@ const DAILY_REMIX_FINAL_SNAPSHOTS_KEY = `${LOCAL_STORAGE_PREFIX}DailyRemixFinalS
 // indépendant du compte : chaque navigateur garde sa propre dernière visite.
 const UPDATES_READ_KEY = `${LOCAL_STORAGE_PREFIX}UpdatesReadV2`;
 const GAME_UPDATES = [
+  {id:'permatest-20261204',date:'04/12/2026',title:'Ajout d\'une option pour Street permettant d\'afficher l\'onde de test à chaque clic, y compris lors du lancement d’une onde réelle (désactivée par défaut).'},
   {id:'Defi-streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026.'},
   {id:'Masquage-20261202',date:'02/12/2026',title:'Petit ajout pour le mode Masquer les cases, vous pouvez "glisser" pour masquer plusieurs cases.'},
   {id:'streetv2-20261125',date:'25/11/2026',title:'Orapa Street v2 vient d\'arriver !\nLes règles officielles (avec une exception) ainsi que les nouvelles pièces remplacent les anciennes.\n\nBientôt, un nouveau défi ;)'},
@@ -833,6 +835,8 @@ const PLAYER_ACCOUNT_KEY = `${LOCAL_STORAGE_PREFIX}PlayerAccountV1`;
 const PLAYER_TRUST_KEY = `${LOCAL_STORAGE_PREFIX}PlayerTrustV1`;
 const FIREFOX_PERFORMANCE_KEY = `${LOCAL_STORAGE_PREFIX}FirefoxPerformanceV1`;
 const LEGACY_FIREFOX_ANDROID_PERFORMANCE_KEY = `${LOCAL_STORAGE_PREFIX}FirefoxAndroidPerformanceV1`;
+const STREET_PERMANENT_WAVE_KEY = `${LOCAL_STORAGE_PREFIX}StreetPermanentWaveV1`;
+function streetPermanentWaveEnabled(){try{return localStorage.getItem(STREET_PERMANENT_WAVE_KEY)==='1';}catch(_error){return false;}}
 let currentPlayerAccount = loadPlayerAccount();
 let scoreIdentityResolver = null;
 const DEFAULT_MYLUDO_PREFERENCES=Object.freeze({
@@ -1149,7 +1153,7 @@ async function renderAccountHome(){
   content.innerHTML=`<div class="account-card account-profile-row"><strong>👤 ${escapeHtml(currentPlayerAccount.display_name)}</strong><span class="account-status connected">● Connecté</span></div>
     <button class="ghost account-stats-button" id="accountStatsBtn">📊 Statistiques</button>
     <label class="account-trust"><input type="checkbox" id="accountTrustDevice" ${isTrustedDevice()?'checked':''}><span><b>Enregistrer mes scores sans redemander le code sur cet appareil</b></span></label>
-    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
+    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
     ${isFirefox()?`<div class="achievement-preferences"><label class="account-trust"><input type="checkbox" id="accountFirefoxPerformance" ${firefoxPerformanceEnabled()?'checked':''}><span><b>Mode performances Firefox</b><small>Réduit certains effets visuels et opérations d’affichage afin d’améliorer la fluidité sur Firefox.</small></span></label></div>`:''}
     <div class="account-actions">
       <button class="ghost" id="accountAchievementsBtn">🏆 Mes succès</button>
@@ -1162,6 +1166,9 @@ async function renderAccountHome(){
       <button class="danger account-logout-button" id="accountLogoutBtn">🚪 Se déconnecter</button>
     </div>`;
   $('#accountTrustDevice').onchange=e=>setTrustedDevice(e.target.checked);
+  const permanentWave=$('#accountStreetPermanentWave');
+  permanentWave.value=streetPermanentWaveEnabled()?'1':'0';
+  permanentWave.onchange=()=>{try{localStorage.setItem(STREET_PERMANENT_WAVE_KEY,permanentWave.value);showToast('Préférence enregistrée sur ce navigateur');}catch(_error){permanentWave.value=streetPermanentWaveEnabled()?'1':'0';showErrorToast('Impossible d’enregistrer la préférence sur ce navigateur.');}};
   const firefoxPerformance=$('#accountFirefoxPerformance');
   if(firefoxPerformance)firefoxPerformance.onchange=e=>{setFirefoxPerformanceMode(e.target.checked);showToast(e.target.checked?'Mode performances activé':'Mode performances désactivé');};
   $('#accountStatsBtn').onclick=openAccountStatistics;
@@ -1253,7 +1260,7 @@ function showRenameAccount(){
       const d=await supabaseRpc('orapa_rename_profile',{p_session_token:currentPlayerAccount.session_token,p_pin:pin,p_new_name:name});
       savePlayerAccount({...currentPlayerAccount,display_name:d.display_name});
       try{await supabaseRpc('orapa_sync_profile_name',{p_session_token:currentPlayerAccount.session_token});if(DAILY_STREET_ENABLED)await supabaseRpc('orapa_sync_daily_street_name',{p_session_token:currentPlayerAccount.session_token});}catch(syncError){console.error('Synchronisation du pseudo impossible :',syncError);}
-      globalAllScoresCache=null;globalRankingCache={};showToast('Pseudo modifié');renderAccountHome();
+      globalAllScoresCache=null;globalRankingCache={};invalidateDailyStreetRanking();showToast('Pseudo modifié');renderAccountHome();
     }catch(e){accountError('#accountRenameError',e.message);}
   };
 }
@@ -1921,6 +1928,14 @@ async function requestGridIdentity(){ return requestScoreIdentity('Enregistrer c
 let globalRankingLoading = false;
 let globalRankingCache = {};
 let globalRemixRankingCache = {};
+const globalStreetRankingCache=new Map();
+const globalStreetRankingRequests=new Map();
+const globalStreetRankingRevisions=new Map();
+function invalidateDailyStreetRanking(dateKey=null){
+  if(dateKey){globalStreetRankingCache.delete(dateKey);globalStreetRankingRevisions.set(dateKey,Symbol());globalStreetRankingRequests.delete(dateKey);}
+  else{globalStreetRankingCache.clear();for(const key of globalStreetRankingRequests.keys())globalStreetRankingRevisions.set(key,Symbol());globalStreetRankingRequests.clear();}
+  globalAllStreetDailyScoresCache=null;
+}
 
 function loadGlobalScoreIds(){
   try{ return JSON.parse(localStorage.getItem(GLOBAL_SCORE_IDS_KEY) || '{}'); }
@@ -6746,27 +6761,37 @@ function globalEntryToLocal(e,kind=dailyRankingKind){
     date:new Date(e.created_at).getTime(), dailyDate:e.daily_date, dailyKind:kind, isDaily:true
   };
 }
-async function fetchGlobalDailyStreetScores(dateKey){
-  const rows=[];
-  for(let offset=0;;offset+=1000){
-    const query=new URLSearchParams({select:'id,daily_date,player_id,player_name,success,cost,ray_count,coord_count,time_ms,created_at,abandoned',daily_date:`eq.${dateKey}`,order:'success.desc,cost.asc,time_ms.asc,created_at.asc,id.asc'});
-    const response=await fetch(`${SUPABASE_URL}/rest/v1/daily_street_scores?${query}`,{headers:supabaseHeaders({Range:`${offset}-${offset+999}`})});
-    if(!response.ok)throw new Error(`HTTP ${response.status}`);
-    const page=await response.json();rows.push(...page);if(page.length<1000)break;
-  }
-  return rows;
+async function fetchGlobalDailyStreetScores(dateKey,force=false){
+  if(!force&&globalStreetRankingCache.has(dateKey))return globalStreetRankingCache.get(dateKey);
+  if(!force&&globalStreetRankingRequests.has(dateKey))return globalStreetRankingRequests.get(dateKey);
+  const revision=Symbol();globalStreetRankingRevisions.set(dateKey,revision);
+  const request=(async()=>{
+    const rows=[];
+    for(let offset=0;;offset+=1000){
+      const query=new URLSearchParams({select:'id,daily_date,player_id,player_name,success,cost,ray_count,coord_count,time_ms,created_at,abandoned',daily_date:`eq.${dateKey}`,order:'success.desc,cost.asc,time_ms.asc,created_at.asc,id.asc'});
+      const response=await fetch(`${SUPABASE_URL}/rest/v1/daily_street_scores?${query}`,{headers:supabaseHeaders({Range:`${offset}-${offset+999}`})});
+      if(!response.ok)throw new Error(`HTTP ${response.status}`);
+      const page=await response.json();rows.push(...page);if(page.length<1000)break;
+    }
+    if(globalStreetRankingRevisions.get(dateKey)===revision)globalStreetRankingCache.set(dateKey,rows);
+    return rows;
+  })();
+  globalStreetRankingRequests.set(dateKey,request);
+  try{return await request;}finally{if(globalStreetRankingRequests.get(dateKey)===request)globalStreetRankingRequests.delete(dateKey);}
 }
 async function renderGlobalRanking(dateKey, force=false){
   const el = $('#rankingList');
-  const token = `${dateKey}:${Date.now()}`;
+  const token = `${dateKey}:${crypto.randomUUID()}`;
   el.dataset.renderToken = token;
   globalRankingLoading = true;
-  el.innerHTML = '<div class="history-empty">🌍 Chargement du classement global…</div>';
+  const kind=dailyRankingKind;
+  if(kind!=='street'||force||!globalStreetRankingCache.has(dateKey)||!streetDailyPieceTypesCache.has(dateKey))el.innerHTML = '<div class="history-empty">🌍 Chargement du classement global…</div>';
   try{
-    const rows = dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey, force);
-    if(el.dataset.renderToken!==token || rankingView!=='global') return;
-    if(dailyRankingKind==='street')await loadStreetDailyPieceTypes([dateKey]);
-    if(el.dataset.renderToken!==token || rankingView!=='global')return;
+    const [rows]=await Promise.all([
+      kind==='street'?fetchGlobalDailyStreetScores(dateKey,force):kind==='remix'?fetchGlobalDailyRemixScores(dateKey,force):fetchGlobalDailyScores(dateKey,force),
+      kind==='street'?loadStreetDailyPieceTypes([dateKey]):Promise.resolve()
+    ]);
+    if(el.dataset.renderToken!==token || rankingView!=='global'||dailyRankingKind!==kind)return;
     const myAccountId = currentPlayerAccount?.id;
     const layout = dailyRankingKind==='street'?null:dailyRankingKind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
     const gems = dailyRankingKind==='street'?streetDailyPiecesHtml(dateKey,17):dailyRankingKind==='remix'?remixPieceTypesHtml(layout?.types||[],17):(layout ? gemFlagsEmojiLine(layout.flags.gray, layout.flags.onyx, layout.flags.sapphire) : '');
@@ -6899,7 +6924,7 @@ async function renderGlobalStatsView(force=false){
   try{
     if(globalStatsMode==='daily'){
       const dateKey=dateSelect.value || parisDateKey();
-      const rows=dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey,force);
+      const rows=dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey,force):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey,force);
       if(!modal.classList.contains('open')) return;
       globalStatsRows=rows;
       content.innerHTML=`<div class="stats-daily-heading"><h3>Défi du jour ${dailyRankingKind==='street'?'Street':dailyRankingKind==='remix'?'remix':'classique'} du ${formatStatsDate(dateKey)}</h3><div class="stats-daily-nav"><button id="globalStatsDatePrevious" class="ranking-date-step" type="button" aria-label="Jour précédent">&lt;</button><button id="globalStatsDateNext" class="ranking-date-step" type="button" aria-label="Jour suivant"${dateKey>=parisDateKey()?' disabled':''}>&gt;</button><label class="ranking-date-picker-wrap stats-date-picker-wrap" aria-label="Choisir une autre date"><span aria-hidden="true">&#128197;</span><input id="globalStatsDatePicker" class="ranking-date-picker" type="date" value="${dateKey}" max="${parisDateKey()}"></label></div></div>${rows.length ? statsSummaryCards(rows)+statsDetails(rows)+statsPlayerButtons(rows,true) : '<div class="history-empty">Aucune participation pour cette date.</div>'}`;

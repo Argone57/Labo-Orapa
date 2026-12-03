@@ -1394,6 +1394,10 @@
       if(streetTutorial.active&&streetTutorialWaveMatches(edge,directionIndex))streetTutorialAfterWave(edgeIndex,directionIndex);
       return;
     }
+    if(streetSoloShortcutActive()&&streetPermanentWaveEnabled()){
+      state.previewWave={edgeIndex,directionIndex};
+      if(usedTrace){render();showStreetTraceFeedback(usedTrace,edgeIndex,directionIndex);return;}
+    }
     if(usedTrace){showStreetTraceFeedback(usedTrace,edgeIndex,directionIndex);return;}
     launchWave(edgeIndex,directionIndex);
   }
@@ -1533,7 +1537,7 @@
       const time=elapsedMs();
       const finishUI=result=>{
         if(activeAttempt?.attempt_id===streetAttempt?.attempt_id)activeAttempt=null;
-        streetAttempt=null;Object.assign(state,{over:true,result:result.success?'win':'lose',rank:Number(result.rank)||null,finalTimeMs:Number(result.time_ms??time)});globalAllStreetDailyScoresCache=null;saveDailyStreetSnapshot();
+        streetAttempt=null;Object.assign(state,{over:true,result:result.success?'win':'lose',rank:Number(result.rank)||null,finalTimeMs:Number(result.time_ms??time)});invalidateDailyStreetRanking(state.dailyDate);saveDailyStreetSnapshot();
         render();ensureStreetModal();byId('streetResultActions').dataset.orapaMyludoResult='true';document.dispatchEvent(new Event('orapa:myludo-buttons-refresh'));openStreetResultModal();
       };
       try{
