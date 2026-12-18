@@ -146,8 +146,6 @@ button:disabled{opacity:.35;cursor:not-allowed;}
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:200;backdrop-filter:blur(2px);}
 .modal-backdrop.open{display:flex;}
 #gameDialogModal{z-index:420}
-#dailyHintChoiceModal{z-index:421}.daily-hint-choices{display:grid;gap:8px;margin-top:12px}.daily-hint-choices button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left}.daily-hint-choices button span{color:var(--gold-bright);white-space:nowrap}
-.street-coordinate-shape{pointer-events:none}
 .firefox-performance .piece-poly{filter:none}
 .firefox-performance .modal-backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}
 .firefox-performance .modal{animation:none}
@@ -1029,19 +1027,6 @@ html[data-visual-theme] .label-bubble{background:var(--panel-2);color:var(--text
   </div>
 </div>
 
-<div class="modal-backdrop" id="dailyHintChoiceModal">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dailyHintChoiceTitle">
-    <h2 id="dailyHintChoiceTitle">Choisir un indice</h2>
-    <p id="dailyHintChoiceText"></p>
-    <div class="daily-hint-choices">
-      <button type="button" data-hint="color">Couleur <span>3 points</span></button>
-      <button type="button" data-hint="shape">Forme <span>3 points</span></button>
-      <button type="button" data-hint="shape_color">Forme et couleur <span>5 points</span></button>
-    </div>
-    <div class="controls" style="justify-content:flex-end;margin-top:12px"><button type="button" class="ghost" id="dailyHintChoiceCancel">Annuler</button></div>
-  </div>
-</div>
-
 <div class="modal-backdrop" id="dailyRulesModal">
   <div class="modal">
     <h2>📅 Défi du jour classique</h2>
@@ -1099,6 +1084,6 @@ html[data-visual-theme] .label-bubble{background:var(--panel-2);color:var(--text
   </div>
 </div>
 
-<script src="boot.js?v=20261217-0003"></script>
+<script src="boot.js?v=20261217-0002"></script>
 </body>
 </html>

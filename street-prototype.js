@@ -918,7 +918,6 @@
     return streetWaveSignature(state.pieces)===streetWaveSignature(state.secretPieces);
   }
   function streetProgress(){return {pieces:state.pieces,traces:state.traces.map(trace=>({entryIndex:trace.entry.index,entryDirectionIndex:trace.entryDirectionIndex,exitIndex:trace.exit?.index??null,exitDirectionIndex:trace.exitDirectionIndex,points:trace.points,colors:trace.colors,color:trace.color,bounced:trace.bounced,loop:trace.loop,time:trace.time})),coords:state.coords,draftCells:state.draftCells,attempts:state.attempts,startedAt:state.startedAt,pendingDailyResult:state.isDailyStreet?state.pendingDailyResult:null,dailyProposalId:state.isDailyStreet?state.dailyProposalId:null};}
-  function streetScore(){return state.traces.length+state.coords.length*3+2*state.coords.filter(item=>item.hintType==='shape_color').length;}
   function dailyStreetSnapshotKey(date){return `orapaDailyStreetResultV1:${currentPlayerAccount?.id||''}:${date}`;}
   function saveDailyStreetSnapshot(){try{localStorage.setItem(dailyStreetSnapshotKey(state.dailyDate),JSON.stringify(state));}catch(_error){}}
   function canReviewDaily(date){try{return !!localStorage.getItem(dailyStreetSnapshotKey(date));}catch(_error){return false;}}
@@ -1160,15 +1159,11 @@
         if(streetPlayerMode()&&state.tool!=='hint')return;
         if(state.coords.some(item=>item.triangle===triangle.id))return;
         const coord=coordinateForTriangle(triangle);
-        const previousState=state;let hintType='color';
-        if(streetPlayerMode()&&state.isDailyStreet){hintType=await chooseDailyHint(coord);if(!hintType)return;}
-        else if(streetPlayerMode()&&!await gameConfirm(`Révéler le contenu de la case ${coord} ?`,'Demander un indice','Révéler','Annuler'))return;
-        if(state!==previousState||state.over||state.coords.some(item=>item.triangle===triangle.id))return;
-        let result=coordinateResultForTriangle(triangle);
-        if(hintType==='shape'&&!result.empty)result={empty:false,name:'Forme',hex:'#c7cdd3',colors:[]};
-        state.coords.push({triangle:triangle.id,text:coord,...result,hintType,time:new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})});
+        if(streetPlayerMode()&&!await gameConfirm(`Révéler le contenu de la case ${coord} ?`,'Demander un indice','Révéler','Annuler'))return;
+        const result=coordinateResultForTriangle(triangle);
+        state.coords.push({triangle:triangle.id,text:coord,...result,time:new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})});
         if(streetPlayerMode())state.tool='pieces';
-        render();void recordStreetAction(hintType==='shape_color'?'coord_color_shape':'coord');
+        render();void recordStreetAction('coord');
       });
       poly.addEventListener('contextmenu',event=>{
         if(!toggleStreetDraftCell(triangle))return;
@@ -1336,8 +1331,7 @@
         group.appendChild(svgEl('line',{x1:center.x-radius,y1:center.y-radius,x2:center.x+radius,y2:center.y+radius}));
         group.appendChild(svgEl('line',{x1:center.x+radius,y1:center.y-radius,x2:center.x-radius,y2:center.y+radius}));
         svg.appendChild(group);
-      }else if(item.hintType==='shape'||item.hintType==='shape_color')svg.appendChild(svgEl('polygon',{points:pointsAttr(tri.points),fill:item.hex,'fill-opacity':'.82',stroke:'#24323d','stroke-width':'1.2','vector-effect':'non-scaling-stroke',class:'street-coordinate-shape'}));
-      else svg.appendChild(svgEl('circle',{cx:center.x,cy:center.y,r:5.5,fill:item.hex,class:'street-coordinate-color'}));
+      }else svg.appendChild(svgEl('circle',{cx:center.x,cy:center.y,r:5.5,fill:item.hex,class:'street-coordinate-color'}));
     });
     if(streetPieceSurvey.active&&officialStreetCreationActive()){
       const surveyGroup=svgEl('g',{class:'street-survey-overlay'});
@@ -1468,7 +1462,7 @@
     const host=byId('streetHistory'),items=[];
     state.coords.slice().reverse().forEach(item=>{
       const marker=`<span class="street-history-swatch" style="--street-result:${item.empty?'#6b6355':item.hex}"></span>`;
-      items.push(`<li class="street-history-item">${marker}<span><b>${item.text}</b> — ${item.name}${item.hintType==='shape_color'?' · Forme et couleur':''}</span>${item.time?`<span class="street-history-time">${item.time}</span>`:''}</li>`);
+      items.push(`<li class="street-history-item">${marker}<span><b>${item.text}</b> — ${item.name}</span>${item.time?`<span class="street-history-time">${item.time}</span>`:''}</li>`);
     });
     state.traces.slice().reverse().forEach(trace=>{
       const color=trace.color||resolveStreetColor(new Set(trace.colors||[]));
@@ -1497,7 +1491,7 @@
     return `Orapa Street v2${options}`;
   }
   function streetSummary(success=state.result==='win'){
-    const name=currentPlayerAccount?.display_name||'Anonyme',cost=streetScore(),date=new Date().toLocaleDateString('fr-FR');
+    const name=currentPlayerAccount?.display_name||'Anonyme',cost=state.traces.length+state.coords.length*3,date=new Date().toLocaleDateString('fr-FR');
     if(state.isDailyStreet)return `Orapa Street · Défi du jour · ${state.dailyDate.split('-').reverse().join('/')}\n${name} - ${success?'🏅':'😞'} - ${cost} pts (${state.traces.length}🔦/${state.coords.length}📍)\nhttps://argone57.github.io/Orapa-Mine/`;
     return `${streetSummaryLabel()} · ${date}\n${name} - ${success?'🏅':'😞'} - ${cost} pts (${state.traces.length}🔦/${state.coords.length}📍) - ID: ${publicGridId(state.gridId)}\nhttps://argone57.github.io/Orapa-Mine/`;
   }
@@ -1516,7 +1510,7 @@
   }
   function openStreetResultModal(){
     if(state.mode!=='solo'||!state.over)return;
-    const success=state.result==='win',time=Number.isFinite(state.finalTimeMs)?state.finalTimeMs:elapsedMs(),cost=streetScore();
+    const success=state.result==='win',time=Number.isFinite(state.finalTimeMs)?state.finalTimeMs:elapsedMs(),cost=state.traces.length+state.coords.length*3;
     const modal=ensureStreetModal();
     byId('streetResultTitle').textContent=success?'🏆 Victoire !':'💥 Défaite';
     const count=state.secretPieces.length;
@@ -1525,8 +1519,7 @@
       :state.gridRanked===false
       ?`${success?`Tu as retrouvé la disposition exacte des ${count} pièces !`:'La seconde proposition est incorrecte : la grille secrète est révélée.'} Cette nouvelle partie n’est pas enregistrée car cette grille a déjà été jouée avec ce compte.`
       :(success?`Tu as retrouvé la disposition exacte des ${count} pièces !`:'La seconde proposition est incorrecte : la grille secrète est révélée.');
-    const premium=state.coords.filter(item=>item.hintType==='shape_color').length;
-    byId('streetResultScore').textContent=`${cost} pts (${state.traces.length}🔦 + ${state.coords.length}📍${premium?`, dont ${premium} à 5 pts`:''}) · ${formatDuration(time)}`;
+    byId('streetResultScore').textContent=`${cost} pts (${state.traces.length}🔦 + ${state.coords.length}📍) · ${formatDuration(time)}`;
     byId('streetResultRank').textContent=state.rank?`Classé #${state.rank} dans ${state.isDailyStreet?'le classement du défi':'« classement global de la grille »'}`:'';
     byId('streetResultId').textContent=state.isDailyStreet?`Défi du jour Street · ${state.dailyDate.split('-').reverse().join('/')}`:`Orapa Street · ${publicGridId(state.gridId)}`;
     byId('streetResultIdLabel').hidden=!!state.isDailyStreet;
@@ -1576,7 +1569,7 @@
     }
     if(state.gridRanked!==false)try{await flushStreetPendingActions();}catch(error){showErrorToast('Synchronisation des coups impossible : '+error.message);return;}
     state.over=true;state.result=success?'win':'lose';
-    const cost=streetScore(),time=elapsedMs();state.finalTimeMs=time;
+    const cost=state.traces.length+state.coords.length*3,time=elapsedMs();state.finalTimeMs=time;
     let submitted=null;
     const closingAttempt=streetAttempt;
     if(state.gridRanked!==false)try{
@@ -2057,7 +2050,7 @@
     if(!document.body.classList.contains('street-open')||state.mode!=='solo'||!state.over)return;
     let preferences={player_mode:'default',custom_player_name:'',fill_score:false,location_mode:'default',custom_location:'',exclude_from_statistics:false,auto_submit:false,duplicate_detection:true};
     try{preferences=await loadMyludoPreferences();}catch(_error){}
-    const payload={schemaVersion:1,source:'orapa-mine',gameId:101482,gameVariant:'street',isDaily:!!state.isDailyStreet,dedupeReference:state.isDailyStreet?`daily:street:${state.dailyDate}`:state.gridId,solo:true,online:true,win:state.result==='win',playerName:preferences.player_mode==='custom'?preferences.custom_player_name:'',resultPlayerName:currentPlayerAccount?.display_name||'',score:preferences.fill_score?streetScore():null,date:state.dailyDate||new Date().toISOString().slice(0,10),durationMinutes:Math.max(1,Math.round((state.finalTimeMs??elapsedMs())/60000)),location:preferences.location_mode==='custom'?preferences.custom_location:'Orapa-Mine',excludeFromStatistics:!!preferences.exclude_from_statistics,autoSubmit:!!preferences.auto_submit,duplicateDetection:preferences.duplicate_detection!==false,comment:streetSummary(),options:{}};
+    const payload={schemaVersion:1,source:'orapa-mine',gameId:101482,gameVariant:'street',isDaily:!!state.isDailyStreet,dedupeReference:state.isDailyStreet?`daily:street:${state.dailyDate}`:state.gridId,solo:true,online:true,win:state.result==='win',playerName:preferences.player_mode==='custom'?preferences.custom_player_name:'',resultPlayerName:currentPlayerAccount?.display_name||'',score:preferences.fill_score?(state.traces.length+state.coords.length*3):null,date:state.dailyDate||new Date().toISOString().slice(0,10),durationMinutes:Math.max(1,Math.round((state.finalTimeMs??elapsedMs())/60000)),location:preferences.location_mode==='custom'?preferences.custom_location:'Orapa-Mine',excludeFromStatistics:!!preferences.exclude_from_statistics,autoSubmit:!!preferences.auto_submit,duplicateDetection:preferences.duplicate_detection!==false,comment:streetSummary(),options:{}};
     document.dispatchEvent(new CustomEvent('orapa:myludo-result',{detail:JSON.stringify(payload)}));
   });
   window.OrapaStreetPrototype={open:openCreation,openCreation,openSolo,openDaily,reviewDaily,canReviewDaily,flushStreetPendingActions,resume:attempt=>openSolo(attempt.reference,attempt),close,startTutorial:startStreetTutorial,decode:decodeStreetGrid,encode:encodeStreetGrid,setWavePreference:value=>applyWavePreference(value),openRanking:openStreetRanking,openResult:openStreetResultModal,openGlobalHistory:openStreetGlobalHistory,openCatalog:openStreetCatalog,openMyHistory:openMyStreetHistory,openMyShared:openMySharedStreet,previewResult,sharedPreviewSvg,dailyPieceTypesHtml,dailyPieceTypesForDate:date=>generateStreetDailyLayout(date)?.pieces.map(piece=>piece.id)||[],debug:{BOARD,LANES,PIECES,STREET_PIECES,axialTransform,applyPieceMirror,pieceGeometry,visualWallsFor,visualWallPolygonsFor,snapPieceAnchor,coordinateForTriangle,traceRay,validatePieces,generateStreetDailyLayout,polygonsConflict,geometryUsesForbiddenStreetZone,directlyReachablePieceIds,streetWaveSignature}};
