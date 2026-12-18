@@ -251,6 +251,62 @@ let paletteScale = 1;
 let showFirstWaveHelp = false;
 let palettePosition = 'top';
 let palettePositionRevision = 0;
+const VISUAL_THEMES=[
+  ['explorateur','Marron · par défaut'],['desert','Sable','#382419','#543a26','#b58d5c','#f2cd88','#f6ead7','#c9b396'],
+  ['parchemin','Beige clair','#f4ead6','#e9d8b8','#9a7651','#67431f','#322718','#6d5b44'],
+  ['cerisier','Rose clair','#faedf0','#f1d9e0','#bd8797','#733c58','#3d2533','#785965'],
+  ['crepuscule','Rose foncé','#321c2a','#4a2c3c','#c2859c','#ffd3d6','#fff1ed','#deb7bd'],
+  ['volcan','Rouge brique','#211716','#382522','#a36952','#ffc68d','#f9e5d7','#c8aaa0'],
+  ['amethyste','Violet prune','#21172a','#352642','#9878ad','#e4c4f1','#f6eafa','#c3a9d0'],
+  ['nebuleuse','Violet nuit','#171328','#292041','#7665a9','#d8baf6','#f2ecff','#bab0d4'],
+  ['nuit','Bleu nuit','#111425','#1d233b','#69799d','#c8d6f1','#e8eefa','#a8b1c8'],
+  ['aurore','Bleu glacier','#101d2b','#1a303d','#689caa','#aee9d5','#e3f5f2','#a3bec4'],
+  ['cristal','Turquoise foncé','#102020','#1d3535','#61928d','#a8ddd0','#e2f1e9','#a4bfba'],
+  ['baker','Vert foncé','#101b19','#1a2c25','#72866a','#e1c287','#edf0df','#abbbaa'],
+  ['foret','Vert forêt','#152316','#253720','#788f55','#d8d69a','#f2f0db','#b7c3a0'],
+  ['surprise','Aléatoire chaque jour']
+];
+const VISUAL_THEME_IDS=VISUAL_THEMES.map(theme=>theme[0]);
+let visualTheme='explorateur',visualThemeRevision=0,visualThemeSave=Promise.resolve(),visualThemeMidnightTimer=null;
+function normalizedVisualTheme(value){return VISUAL_THEME_IDS.includes(value)?value:'explorateur';}
+function dailyVisualTheme(date=new Date()){
+  const count=VISUAL_THEMES.length-1,day=Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000),cycle=Math.floor(day/count),index=((day%count)+count)%count;
+  const permutation=round=>{let seed=(Math.imul(round,0x9e3779b1)^0x4f524150)>>>0;const items=VISUAL_THEMES.slice(0,-1).map(theme=>theme[0]);for(let i=items.length-1;i>0;i--){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;const j=(seed>>>0)%(i+1);[items[i],items[j]]=[items[j],items[i]];}return items;};
+  const current=permutation(cycle),previous=permutation(cycle-1);if(current[0]===previous[count-1])[current[0],current[1]]=[current[1],current[0]];
+  return current[index];
+}
+function applyVisualTheme(value){
+  visualTheme=normalizedVisualTheme(value);visualThemeRevision++;
+  if(visualThemeMidnightTimer!==null){clearTimeout(visualThemeMidnightTimer);visualThemeMidnightTimer=null;}
+  const actual=visualTheme==='surprise'?dailyVisualTheme():visualTheme,theme=VISUAL_THEMES.find(item=>item[0]===actual),root=document.documentElement;
+  const keys=['--bg','--panel','--panel-2','--stone','--stone-2','--vein','--vein-light','--gold','--gold-bright','--text','--text-dim','--text-faint'];
+  keys.forEach(key=>root.style.removeProperty(key));
+  if(actual!=='explorateur'){
+    const [, ,bg,panel,border,gold,text,muted]=theme;
+    const values=[bg,panel,panel,panel,panel,border,border,gold,gold,text,muted,muted];keys.forEach((key,index)=>root.style.setProperty(key,values[index]));
+    root.dataset.visualTheme=actual;
+  }else delete root.dataset.visualTheme;
+  const select=document.getElementById('accountVisualTheme');if(select)select.value=visualTheme;
+  if(visualTheme==='surprise'){
+    const tomorrow=new Date();tomorrow.setHours(24,0,0,0);
+    visualThemeMidnightTimer=setTimeout(()=>{visualThemeMidnightTimer=null;if(visualTheme==='surprise')applyVisualTheme('surprise');},Math.max(1000,tomorrow.getTime()-Date.now()+100));
+  }
+}
+function cachedVisualTheme(account){try{return normalizedVisualTheme(localStorage.getItem('orapaVisualTheme:'+account?.id));}catch(_error){return 'explorateur';}}
+function cacheVisualTheme(account,value){try{if(account?.id)localStorage.setItem('orapaVisualTheme:'+account.id,normalizedVisualTheme(value));}catch(_error){}}
+async function loadAccountVisualTheme(account=currentPlayerAccount){
+  if(!account?.session_token)return;
+  const revision=visualThemeRevision,session=account.session_token;
+  try{const result=await supabaseRpc('orapa_get_visual_theme',{p_session_token:session});if(currentPlayerAccount?.session_token!==session||revision!==visualThemeRevision)return;const value=normalizedVisualTheme(result?.visual_theme);cacheVisualTheme(account,value);applyVisualTheme(value);}
+  catch(error){console.warn('Chargement du thème impossible :',error);}
+}
+function saveAccountVisualTheme(value){
+  const account=currentPlayerAccount,session=account?.session_token;if(!session)return;
+  const previous=visualTheme,selected=normalizedVisualTheme(value);applyVisualTheme(selected);const revision=visualThemeRevision;
+  visualThemeSave=visualThemeSave.catch(()=>{}).then(async()=>{
+    const result=await supabaseRpc('orapa_set_visual_theme',{p_session_token:session,p_theme:selected});if(!result?.saved)throw new Error('Enregistrement refusé');cacheVisualTheme(account,selected);
+  }).catch(error=>{if(currentPlayerAccount?.session_token===session&&visualThemeRevision===revision)applyVisualTheme(previous);showErrorToast('Impossible d’enregistrer le thème : '+error.message);});
+}
 function applyPalettePosition(value){
   palettePositionRevision++;
   palettePosition=value==='bottom'?'bottom':'top';
@@ -649,6 +705,8 @@ const DAILY_REMIX_FINAL_SNAPSHOTS_KEY = `${LOCAL_STORAGE_PREFIX}DailyRemixFinalS
 // indépendant du compte : chaque navigateur garde sa propre dernière visite.
 const UPDATES_READ_KEY = `${LOCAL_STORAGE_PREFIX}UpdatesReadV2`;
 const GAME_UPDATES = [
+  {id:'themes-20261213',date:'13/12/2026',title:'Ajout de thèmes visuels.'},
+  {id:'inversion-20261204',date:'04/12/2026',title:'Ajout d\'une option pour inverser la zone des pièces à placer avec la grille.'},
   {id:'permatest-20261204',date:'04/12/2026',title:'Ajout d\'une option pour Street permettant d\'afficher l\'onde de test à chaque clic, y compris lors du lancement d’une onde réelle (désactivée par défaut).'},
   {id:'Defi-streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026.'},
   {id:'Masquage-20261202',date:'02/12/2026',title:'Petit ajout pour le mode Masquer les cases, vous pouvez "glisser" pour masquer plusieurs cases.'},
@@ -697,6 +755,11 @@ function openUpdatesModal(history=false){
 }
 let globalGamesTotalCache=null;
 let globalGamesActivityCache=null;
+let globalGamesByModeCache=null;
+let globalGamesActivityByModeCache=null;
+let globalGamesActivityCacheDate=null;
+let aboutGamesActivityByModeFailed=false;
+let aboutSelectedActivityDate=null;
 let publicPlayerDirectoryCache=null;
 const publicPlayerStatsCache=new Map();
 function activityDateLabel(value){
@@ -716,10 +779,52 @@ function renderAboutGamesActivity(rows){
   const middle=Math.floor((activity.length-1)/2),labelIndexes=[0,middle,activity.length-1];
   const tickValues=[maximum,Math.round(maximum/2),0].filter((value,index,array)=>array.indexOf(value)===index);
   const total=activity.reduce((sum,row)=>sum+row.games,0);
-  host.innerHTML=`<div class="about-activity-head"><b>Activité des 30 derniers jours</b><span>${total.toLocaleString('fr-FR')} partie${total===1?'':'s'}</span></div><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Évolution du nombre de parties jouées pendant les 30 derniers jours"><defs><linearGradient id="aboutActivityGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e6c27a" stop-opacity=".32"/><stop offset="100%" stop-color="#e6c27a" stop-opacity=".025"/></linearGradient></defs>${tickValues.map(value=>`<line class="about-chart-grid" x1="${pad.left}" y1="${y(value)}" x2="${pad.left+plotWidth}" y2="${y(value)}"/><text class="about-chart-axis" x="${pad.left-6}" y="${y(value)+3}" text-anchor="end">${value}</text>`).join('')}<polygon class="about-chart-area" points="${area}"/><polyline class="about-chart-line" points="${points}"/>${activity.map((row,index)=>`<circle class="about-chart-point" cx="${x(index)}" cy="${y(row.games)}" r="2.7" tabindex="0"><title>${activityDateLabel(row.date)} : ${row.games} partie${row.games===1?'':'s'}</title></circle>`).join('')}${labelIndexes.map((index,labelIndex)=>`<text class="about-chart-axis" x="${x(index)}" y="${height-5}" text-anchor="${labelIndex===0?'start':labelIndex===labelIndexes.length-1?'end':'middle'}">${activityDateLabel(activity[index].date)}</text>`).join('')}</svg>`;
+  const hitWidth=activity.length===1?plotWidth:plotWidth/(activity.length-1);
+  host.innerHTML=`<div class="about-activity-head"><b>Activité des 30 derniers jours</b><span>${total.toLocaleString('fr-FR')} partie${total===1?'':'s'}</span></div><div class="about-chart-wrap"><svg viewBox="0 0 ${width} ${height}" role="group" aria-label="Évolution du nombre de parties jouées pendant les 30 derniers jours"><defs><linearGradient id="aboutActivityGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--gold-bright)" stop-opacity=".25"/><stop offset="100%" stop-color="var(--gold-bright)" stop-opacity=".025"/></linearGradient></defs>${tickValues.map(value=>`<line class="about-chart-grid" x1="${pad.left}" y1="${y(value)}" x2="${pad.left+plotWidth}" y2="${y(value)}"/><text class="about-chart-axis" x="${pad.left-6}" y="${y(value)+3}" text-anchor="end">${value}</text>`).join('')}<polygon class="about-chart-area" points="${area}"/><polyline class="about-chart-line" points="${points}"/>${activity.map((row,index)=>`<circle class="about-chart-point" data-point="${index}" cx="${x(index)}" cy="${y(row.games)}" r="2.7"/>`).join('')}${labelIndexes.map((index,labelIndex)=>`<text class="about-chart-axis" x="${x(index)}" y="${height-5}" text-anchor="${labelIndex===0?'start':labelIndex===labelIndexes.length-1?'end':'middle'}">${activityDateLabel(activity[index].date)}</text>`).join('')}${activity.map((row,index)=>`<rect class="about-chart-hit" x="${x(index)-hitWidth/2}" y="${pad.top}" width="${hitWidth}" height="${plotHeight}" data-index="${index}" tabindex="0" role="button" aria-pressed="false" aria-label="${activityDateLabel(row.date)} : ${row.games} partie${row.games===1?'':'s'}"/>`).join('')}</svg><div class="about-chart-tooltip" role="status" hidden></div></div>`;
+  const tooltip=host.querySelector('.about-chart-tooltip'),chartWrap=host.querySelector('.about-chart-wrap'),markers=host.querySelectorAll('.about-chart-point');let pinned=null;
+  function showPoint(index){
+    markers.forEach((marker,i)=>marker.classList.toggle('selected',i===index));
+    if(index===null){tooltip.hidden=true;return;}
+    const row=activity[index];tooltip.textContent=`${activityDateLabel(row.date)} : ${row.games.toLocaleString('fr-FR')} partie${row.games===1?'':'s'}`;
+    tooltip.hidden=false;
+    const half=tooltip.offsetWidth/2,chartWidth=chartWrap.clientWidth,chartHeight=chartWrap.clientHeight;
+    tooltip.style.left=`${Math.max(half+2,Math.min(chartWidth-half-2,x(index)/width*chartWidth))}px`;
+    tooltip.style.top=`${Math.max(tooltip.offsetHeight*1.15+2,y(row.games)/height*chartHeight)}px`;
+  }
+  host.querySelectorAll('.about-chart-hit').forEach(hit=>{
+    const index=Number(hit.dataset.index);
+    hit.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')showPoint(index);});
+    hit.addEventListener('pointerleave',()=>showPoint(pinned));
+    hit.addEventListener('focus',()=>showPoint(index));
+    hit.addEventListener('blur',()=>showPoint(pinned));
+    const toggle=()=>{
+      pinned=pinned===index?null:index;aboutSelectedActivityDate=pinned===null?null:activity[pinned].date;
+      host.querySelectorAll('.about-chart-hit').forEach((item,i)=>item.setAttribute('aria-pressed',String(i===pinned)));
+      showPoint(pinned);if(globalGamesByModeCache)renderAboutGamesByMode(globalGamesByModeCache);
+    };
+    hit.addEventListener('click',toggle);
+    hit.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle();}});
+  });
+}
+const ABOUT_GAME_MODES=[['mine','Orapa Mine'],['space','Orapa Space'],['street','Orapa Street'],['lost','Gemme perdue'],['earth_sky','Terre et Ciel'],['daily_classic','Défi classique'],['daily_remix','Défi remix'],['daily_street','Défi Street']];
+function renderAboutGamesByMode(rows){
+  const host=$('#aboutGamesByMode');if(!host)return;
+  if(!Array.isArray(rows)){host.innerHTML='<div class="about-modes-loading">Répartition temporairement indisponible.</div>';return;}
+  const counts=new Map(rows.map(row=>[row.mode,Math.max(0,Number(row.games)||0)])),periodCounts=new Map();
+  if(globalGamesActivityByModeCache)globalGamesActivityByModeCache.forEach(row=>{
+    if(aboutSelectedActivityDate&&String(row.activity_date).slice(0,10)!==aboutSelectedActivityDate)return;
+    periodCounts.set(row.mode,(periodCounts.get(row.mode)||0)+Math.max(0,Number(row.games)||0));
+  });
+  const periodLabel=aboutSelectedActivityDate?activityDateLabel(aboutSelectedActivityDate):'30 jours';
+  const periodUnavailable=aboutGamesActivityByModeFailed?'Détail temporairement indisponible.':null;
+  const hint=aboutSelectedActivityDate?'Recliquez  : 30 jours':'Cliquez sur une date : détail du jour';
+  host.innerHTML=`<h3>Parties jouées par mode <span>${hint}</span></h3><table><thead><tr><th scope="col">Mode de jeu</th><th scope="col">${periodLabel}</th><th scope="col">Total</th></tr></thead><tbody>${ABOUT_GAME_MODES.map(([key,label])=>`<tr><th scope="row">${label}</th><td>${globalGamesActivityByModeCache?(periodCounts.get(key)||0).toLocaleString('fr-FR'):'—'}</td><td>${(counts.get(key)||0).toLocaleString('fr-FR')}</td></tr>`).join('')}</tbody></table>${periodUnavailable?`<p class="about-modes-note">${periodUnavailable}</p>`:''}`;
 }
 async function openAboutModal(){
-  const modal=$('#aboutModal'),total=$('#aboutGamesTotal'),activity=$('#aboutGamesActivity'),jobs=[];
+  const modal=$('#aboutModal'),total=$('#aboutGamesTotal'),activity=$('#aboutGamesActivity'),modes=$('#aboutGamesByMode'),jobs=[];
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Paris'});
+  if(globalGamesActivityCacheDate!==today){globalGamesActivityCacheDate=today;globalGamesActivityCache=null;globalGamesActivityByModeCache=null;}
+  aboutSelectedActivityDate=null;
   modal.classList.add('open');
   if(globalGamesTotalCache!==null){
     total.textContent=`${globalGamesTotalCache.toLocaleString('fr-FR')} partie${globalGamesTotalCache===1?'':'s'} jouée${globalGamesTotalCache===1?'':'s'} au total`;
@@ -742,6 +847,19 @@ async function openAboutModal(){
       globalGamesActivityCache=Array.isArray(rows)?rows:[];
       if(modal.classList.contains('open'))renderAboutGamesActivity(globalGamesActivityCache);
     }).catch(()=>{if(modal.classList.contains('open'))activity.innerHTML='<div class="about-activity-loading">Activité temporairement indisponible.</div>';}));
+  }
+  if(globalGamesByModeCache){renderAboutGamesByMode(globalGamesByModeCache);}
+  else{
+    modes.innerHTML='<div class="about-modes-loading">Chargement des modes…</div>';
+    jobs.push(supabaseRpc('orapa_games_by_mode').then(rows=>{if(!Array.isArray(rows))throw new Error('Données indisponibles');globalGamesByModeCache=rows;if(modal.classList.contains('open'))renderAboutGamesByMode(rows);}).catch(()=>{if(modal.classList.contains('open'))renderAboutGamesByMode(null);}));
+  }
+  if(!globalGamesActivityByModeCache){
+    aboutGamesActivityByModeFailed=false;
+    jobs.push(supabaseRpc('orapa_games_activity_by_mode',{p_days:30}).then(rows=>{
+      if(!Array.isArray(rows))throw new Error('Données indisponibles');
+      globalGamesActivityByModeCache=rows;aboutGamesActivityByModeFailed=false;
+      if(modal.classList.contains('open')&&globalGamesByModeCache)renderAboutGamesByMode(globalGamesByModeCache);
+    }).catch(()=>{aboutGamesActivityByModeFailed=true;if(modal.classList.contains('open')&&globalGamesByModeCache)renderAboutGamesByMode(globalGamesByModeCache);}));
   }
   await Promise.allSettled(jobs);
 }
@@ -908,7 +1026,7 @@ function loadPlayerAccount(){
 function savePlayerAccount(account){
   const previousAccountId=currentPlayerAccount?.id;
   currentPlayerAccount=account||null;
-  if(previousAccountId!==currentPlayerAccount?.id)applyPalettePosition('top');
+  if(previousAccountId!==currentPlayerAccount?.id){applyPalettePosition('top');applyVisualTheme(currentPlayerAccount?cachedVisualTheme(currentPlayerAccount):'explorateur');if(currentPlayerAccount)void loadAccountVisualTheme(currentPlayerAccount);}
   myludoPreferencesCache=null;
   if(!currentPlayerAccount)showFirstWaveHelp=false;
   invalidateGlobalSoloScores();
@@ -1169,7 +1287,7 @@ async function renderAccountHome(){
   content.innerHTML=`<div class="account-card account-profile-row"><strong>👤 ${escapeHtml(currentPlayerAccount.display_name)}</strong><span class="account-status connected">● Connecté</span></div>
     <button class="ghost account-stats-button" id="accountStatsBtn">📊 Statistiques</button>
     <label class="account-trust"><input type="checkbox" id="accountTrustDevice" ${isTrustedDevice()?'checked':''}><span><b>Enregistrer mes scores sans redemander le code sur cet appareil</b></span></label>
-    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Zone des pièces à placer</b></span><select id="accountPalettePosition" class="ranking-select"><option value="top">En haut</option><option value="bottom">En bas</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
+    <div class="achievement-preferences"><div class="account-theme-row"><label for="accountVisualTheme"><b>Thème visuel</b></label><div class="account-theme-controls"><button type="button" class="ghost" id="accountThemePrevious" aria-label="Thème précédent">‹</button><select id="accountVisualTheme" class="ranking-select">${VISUAL_THEMES.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select><button type="button" class="ghost" id="accountThemeNext" aria-label="Thème suivant">›</button></div></div><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Zone des pièces à placer</b></span><select id="accountPalettePosition" class="ranking-select"><option value="top">En haut</option><option value="bottom">En bas</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
     ${isFirefox()?`<div class="achievement-preferences"><label class="account-trust"><input type="checkbox" id="accountFirefoxPerformance" ${firefoxPerformanceEnabled()?'checked':''}><span><b>Mode performances Firefox</b><small>Réduit certains effets visuels et opérations d’affichage afin d’améliorer la fluidité sur Firefox.</small></span></label></div>`:''}
     <div class="account-actions">
       <button class="ghost" id="accountAchievementsBtn">🏆 Mes succès</button>
@@ -1182,6 +1300,10 @@ async function renderAccountHome(){
       <button class="danger account-logout-button" id="accountLogoutBtn">🚪 Se déconnecter</button>
     </div>`;
   $('#accountTrustDevice').onchange=e=>setTrustedDevice(e.target.checked);
+  const themeSelect=$('#accountVisualTheme');themeSelect.value=visualTheme;
+  themeSelect.onchange=()=>saveAccountVisualTheme(themeSelect.value);
+  const stepTheme=direction=>{const index=VISUAL_THEME_IDS.indexOf(visualTheme);saveAccountVisualTheme(VISUAL_THEME_IDS[(index+direction+VISUAL_THEME_IDS.length)%VISUAL_THEME_IDS.length]);};
+  $('#accountThemePrevious').onclick=()=>stepTheme(-1);$('#accountThemeNext').onclick=()=>stepTheme(1);
   const permanentWave=$('#accountStreetPermanentWave');
   permanentWave.value=streetPermanentWaveEnabled()?'1':'0';
   permanentWave.onchange=()=>{try{localStorage.setItem(STREET_PERMANENT_WAVE_KEY,permanentWave.value);showToast('Préférence enregistrée sur ce navigateur');}catch(_error){permanentWave.value=streetPermanentWaveEnabled()?'1':'0';showErrorToast('Impossible d’enregistrer la préférence sur ce navigateur.');}};
@@ -7379,6 +7501,7 @@ $('#placementSurveyCopyPlacements').addEventListener('click',async()=>{
 // ---------------------------------------------------------------------
 function init(){
   document.body.classList.toggle('preproduction',IS_PREPRODUCTION);
+  applyVisualTheme(currentPlayerAccount?cachedVisualTheme(currentPlayerAccount):'explorateur');
   renderUpdatesButton();
   applyFirefoxPerformanceMode();
   updateAccountFab();
@@ -7404,6 +7527,7 @@ function init(){
   // Une éventuelle grille créée par ce compte est fermée après validation.
   void validateSavedAccount().then(async()=>{
     updateAccountFab();
+    if(currentPlayerAccount?.session_token)void loadAccountVisualTheme(currentPlayerAccount);
     if(currentPlayerAccount?.session_token){
       try{
         const session=currentPlayerAccount.session_token,positionRevision=palettePositionRevision;
@@ -7432,6 +7556,7 @@ ensureCurrentAppVersion(false,true);
 window.addEventListener('pageshow',()=>ensureCurrentAppVersion(false,true));
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible')return;
+  if(visualTheme==='surprise')applyVisualTheme(visualTheme);
   ensureCurrentAppVersion(false,true);
   void refreshCurrentActiveAttemptProgress(true);
 });

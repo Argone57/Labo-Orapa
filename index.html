@@ -365,6 +365,59 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
 <style>.placement-survey-tools[hidden],.placement-survey-svg[hidden],.placement-survey-walls[hidden],.placement-survey-points[hidden]{display:none!important}.placement-survey-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.placement-survey-tools input{grid-column:span 1}.placement-survey-tools span{grid-column:span 2}.placement-survey-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.placement-survey-actions button{min-width:0}.placement-survey-svg{z-index:6;pointer-events:none}.placement-survey-walls{position:absolute;inset:0;z-index:6;pointer-events:none}.placement-survey-walls .placement-survey-wall{position:absolute;height:4px;background:#ff9d4f;border-radius:999px;transform-origin:left center;filter:drop-shadow(0 0 1px #120e0a)}.placement-survey-points{position:absolute;inset:0;z-index:7;pointer-events:none}.placement-survey-points .placement-survey-vertex{position:absolute;width:10px;height:10px;padding:0;border:1px solid #1c140c;border-radius:50%;background:#ffdb83;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer}.placement-survey-points .placement-survey-vertex.selected{background:#ff765d;border-color:#fff0c4;box-shadow:0 0 0 1px #fff0c4}</style>
 <style>.street-piece-card.street-tutorial-target{background:rgba(255,215,102,.22)!important;box-shadow:inset 0 0 0 2px #ffe29a,0 0 12px rgba(255,215,102,.45);border-radius:8px}</style>
 <style>.daily-kind-tabs:has(#dailyRankingStreet),.daily-kind-tabs:has(#accountDailyStreet){grid-template-columns:repeat(3,minmax(0,1fr))}</style>
+<style>
+.about-activity,.about-modes{background:var(--panel);border:1px solid var(--vein);border-radius:10px}
+.about-chart-wrap{position:relative}
+.about-chart-grid{stroke:var(--vein);opacity:.7}
+.about-chart-axis{fill:var(--text-dim)}
+.about-chart-point{fill:var(--panel);stroke:var(--gold-bright);pointer-events:none}
+.about-chart-point.selected{fill:var(--gold-bright);stroke:var(--text);stroke-width:2}
+.about-chart-hit{fill:transparent;cursor:pointer}
+.about-chart-hit:focus,.about-chart-hit:focus-visible{outline:none;stroke:none}
+.about-chart-tooltip{position:absolute;z-index:2;transform:translate(-50%,-115%);padding:5px 8px;white-space:nowrap;pointer-events:none;background:var(--panel-2);color:var(--text);border:1px solid var(--gold);border-radius:6px;box-shadow:0 3px 12px #0005;font-size:.68rem;font-weight:600}
+.about-chart-tooltip[hidden]{display:none}
+.about-modes{padding:10px 12px}
+.about-modes h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 7px;color:var(--gold-bright);font-size:.72rem}
+.about-modes h3 span{color:var(--text-dim);font:500 .65rem 'Space Grotesk',sans-serif;white-space:nowrap}
+.about-modes table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.72rem}
+.about-modes th:first-child{width:48%}.about-modes th:nth-child(2),.about-modes th:nth-child(3){width:26%}
+.about-modes th,.about-modes td{padding:5px 2px;text-align:left;border-bottom:1px solid var(--vein)}
+.about-modes thead th{color:var(--text-dim);font-weight:500;font-size:.64rem}
+.about-modes tbody th{color:var(--text);font-weight:500}
+.about-modes td,.about-modes thead th:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
+.about-modes tbody tr:last-child th,.about-modes tbody tr:last-child td{border-bottom:0}
+.about-modes-loading{color:var(--text-dim);font-size:.72rem;text-align:center;padding:8px}
+.about-modes .about-modes-note{margin:7px 0 0;color:var(--text-dim);font-size:.65rem;line-height:1.35}
+@media(max-width:380px){.about-modes h3{font-size:.66rem}.about-modes h3 span{font-size:.56rem}}
+.account-theme-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,235px);align-items:center;gap:10px}
+.account-theme-controls{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;gap:4px;align-items:center}
+.account-theme-controls .ranking-select{min-width:0;margin:0;padding:8px 4px;font-size:.73rem}
+.account-theme-controls button{width:38px;height:40px;padding:0;font-size:1.35rem;line-height:1}
+@media(max-width:480px){.account-theme-row{grid-template-columns:1fr;gap:6px}.account-theme-controls{grid-template-columns:42px minmax(0,1fr) 42px}.account-theme-controls button{width:42px;height:42px}}
+html[data-visual-theme] body,html[data-visual-theme] .street-prototype{background:var(--bg)}
+html[data-visual-theme] .street-panel,html[data-visual-theme] .tutorial-coach{background:var(--panel-2)}
+html[data-visual-theme] button.primary,html[data-visual-theme] button.ghost.active{background:var(--panel-2);color:var(--gold-bright)}
+html[data-visual-theme] .mode-pill.live{background:var(--panel-2);color:var(--gold-bright)}
+html[data-visual-theme] .street-label-base{fill:var(--panel)}
+html[data-visual-theme] .home-card{background:var(--panel-2)}
+html[data-visual-theme] .home-action,html[data-visual-theme] .home-action.primary{background:var(--bg);color:var(--text)}
+html[data-visual-theme] .account-fab,html[data-visual-theme] .about-fab{background:var(--panel);color:var(--gold-bright)}
+html[data-visual-theme] .ranking-tabs button.active,html[data-visual-theme] .street-tool-tabs button.active{background:var(--panel-2);color:var(--gold-bright)}
+html[data-visual-theme] .mix-board,html[data-visual-theme] .readonly-grid-board{background:var(--panel-2)}
+/* Les contours des ondes transparentes restent vides, mais doivent contraster
+   avec les fonds clairs, comme les bulles et les cases masquées. */
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]){--transparent-ink:#52616b;--draft-cell-bg:#544a4c}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .label.used.beam-transparent{color:var(--transparent-ink);border-color:var(--transparent-ink);box-shadow:none}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .history-swatch.beam-transparent,html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-history-swatch.transparent{border-color:var(--transparent-ink);box-shadow:none}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-ray-button.used.transparent{stroke:var(--transparent-ink)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-label-result.transparent,html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-direction-choice-svg.used.transparent rect{fill:var(--panel);stroke:var(--transparent-ink)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-direction-choice-svg.used.transparent text{fill:var(--transparent-ink);stroke:var(--panel)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-label.clickable{stroke:var(--panel)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .cellhit.draft-empty{background:var(--draft-cell-bg)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .palette-piece-gray{filter:drop-shadow(0 1px 1px rgba(0,0,0,.24))}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .palette-piece-gray polygon{stroke:#59636d;stroke-width:1px;vector-effect:non-scaling-stroke}
+html[data-visual-theme] .label-bubble{background:var(--panel-2);color:var(--text)}
+</style>
 </head>
 <body class="home-view app-loading">
 <div class="lab-banner" role="status">🧪 PRÉPRODUCTION — services en ligne actifs</div>
@@ -534,6 +587,7 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
       <p class="about-credit">Créé entièrement avec ChatGPT par <a href="mailto:orapa2myludo@gmail.com">Christopher / Argone</a>.</p>
       <button class="about-total" id="aboutGamesTotal" type="button" disabled>Nombre de parties jouées : chargement…</button>
       <div class="about-activity" id="aboutGamesActivity" aria-live="polite"><div class="about-activity-loading">Chargement de l’activité…</div></div>
+      <div class="about-modes" id="aboutGamesByMode"><div class="about-modes-loading">Chargement des modes…</div></div>
     </div>
   </div>
 </div>
@@ -1030,6 +1084,6 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
   </div>
 </div>
 
-<script src="boot.js?v=20261212-0002"></script>
+<script src="boot.js?v=20261217-0002"></script>
 </body>
 </html>
