@@ -444,11 +444,11 @@ function formatDuration(ms){
 function escapeHtml(str){
   return String(str).replace(/[&<>"']/g, c=> ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function registerSoloAction(kind){
+function registerSoloAction(kind,hintType='color'){
   if(state.mode!=='solo' || state.soloOver) return;
   if(state.firstActionTime === null) state.firstActionTime = Date.now();
   if(kind==='ray'){ state.moveCost = (state.moveCost||0) + COST_RAY; state.rayCount = (state.rayCount||0) + 1; }
-  else { state.moveCost = (state.moveCost||0) + COST_COORD; state.coordCount = (state.coordCount||0) + 1; }
+  else { state.moveCost = (state.moveCost||0) + (hintType==='shape_color'?5:COST_COORD); state.coordCount = (state.coordCount||0) + 1; }
 }
 let activeAttempt=null,attemptSyncPromise=null,activeAttemptRefreshIssue=null,activeAttemptRefreshStatus=null;
 const pendingAttemptActions=[];
@@ -475,7 +475,8 @@ function applyActiveAttemptProgress(attempt){
   state.soloAttempts=Math.max(0,Number(progress.soloAttempts)||0);
   state.rayCount=Number(attempt.ray_count)||0;
   state.coordCount=Number(attempt.coord_count)||0;
-  state.moveCost=state.rayCount*COST_RAY+state.coordCount*COST_COORD;
+  const premiumHints=Number.isFinite(Number(attempt.premium_hint_count))?Number(attempt.premium_hint_count):(state.history||[]).filter(item=>item.kind==='coord'&&item.hintType==='shape_color').length;
+  state.moveCost=state.rayCount*COST_RAY+state.coordCount*COST_COORD+2*premiumHints;
 }
 function attemptMatches(target,attempt=activeAttempt){return !!attempt&&attempt.game_kind===target.kind&&attempt.reference===String(target.reference||'').toUpperCase();}
 async function fetchActiveAttempt(){
@@ -540,12 +541,16 @@ async function ensureCurrentLocalAttempt(){
 }
 function reconcileLocalAttemptActions(attempt){
   if(!attempt?.attempt_id)return;
-  const progress=activeAttemptProgress();
+  const progress=state.isDaily?JSON.parse(JSON.stringify(activeAttemptProgress())):activeAttemptProgress();
   const missingRays=Math.max(0,(Number(state.rayCount)||0)-(Number(attempt.ray_count)||0));
   const missingCoords=Math.max(0,(Number(state.coordCount)||0)-(Number(attempt.coord_count)||0));
   const missingProposals=Math.max(0,(Number(state.soloAttempts)||0)-(Number(attempt.progress?.soloAttempts)||0));
   for(const [kind,count] of [['ray',missingRays],['coord',missingCoords],['proposal',missingProposals]]){
-    for(let index=0;index<count;index++)pendingAttemptActions.push({kind,actionId:crypto.randomUUID(),attemptId:attempt.attempt_id,progress});
+    const missingHints=kind==='coord'?(state.history||[]).filter(item=>item.kind==='coord').slice(Number(attempt.coord_count)||0):[];
+    for(let index=0;index<count;index++){
+      const hint=missingHints[index],actionKind=hint?.hintType==='shape_color'?'coord_color_shape':kind;
+      pendingAttemptActions.push({kind:actionKind,actionId:hint?.actionId||crypto.randomUUID(),attemptId:attempt.attempt_id,progress,daily:!!state.isDaily});
+    }
   }
   if(missingRays||missingCoords||missingProposals)void drainAttemptActions();
 }
@@ -561,9 +566,11 @@ function activeAttemptTypeLabel(attempt){
   return attempt?.game_kind==='dailyStreet'?'Défi du jour Street':attempt?.game_kind==='street'?'Orapa Street':attempt?.game_kind==='dailyRemix'?'Défi du jour remix':attempt?.game_kind==='daily'?'Défi du jour classique':attempt?.game_kind==='lost'?'Gemme perdue':attempt?.game_kind==='space'?'Orapa Space':attempt?.game_kind==='earthSky'?'Terre et Ciel':'Orapa Mine';
 }
 function activeAttemptSentenceLabel(attempt){return attempt?.game_kind==='dailyStreet'?'du Défi du jour Street':attempt?.game_kind==='street'?'d’Orapa Street':attempt?.game_kind==='dailyRemix'?'du Défi du jour remix':attempt?.game_kind==='daily'?'du Défi du jour classique':attempt?.game_kind==='lost'?'de Gemme perdue':attempt?.game_kind==='space'?'d’Orapa Space':attempt?.game_kind==='earthSky'?'de Terre et Ciel':'d’Orapa Mine';}
-function queueActiveAttemptAction(kind){
+function queueActiveAttemptAction(kind,actionId=null){
   if(!activeAttempt?.attempt_id||state.mode!=='solo'||state.soloOver||(!state.gridRanked&&!state.isDaily))return;
-  pendingAttemptActions.push({kind,actionId:crypto.randomUUID(),attemptId:activeAttempt.attempt_id,progress:activeAttemptProgress()});
+  actionId=actionId||crypto.randomUUID();
+  const progress=activeAttemptProgress();
+  pendingAttemptActions.push({kind,actionId,attemptId:activeAttempt.attempt_id,progress:state.isDaily?JSON.parse(JSON.stringify(progress)):progress,daily:!!state.isDaily});
   void drainAttemptActions();
 }
 async function drainAttemptActions(){
@@ -573,6 +580,7 @@ async function drainAttemptActions(){
       const action=pendingAttemptActions[0];
       try{
         const result=await supabaseRpc('orapa_record_active_attempt_action',{p_session_token:currentPlayerAccount?.session_token||'',p_attempt_id:action.attemptId,p_action_id:action.actionId,p_action_kind:action.kind,p_progress:action.progress});
+        if(action.daily&&!result?.accepted)throw new Error(result?.reason||'Action refusée');
         if(result?.attempt&&activeAttempt?.attempt_id===action.attemptId)activeAttempt=result.attempt;
         pendingAttemptActions.shift();
       }catch(error){console.warn('Synchronisation de la tentative différée :',error);break;}
@@ -646,7 +654,9 @@ async function leaveCompletedDailyAttempt(message){
   showHome();
 }
 function formatScoreLine(e){
-  return `${e.cost} pts (${e.rayCount||0}🔦 + ${e.coordCount||0}📍) · ${formatDuration(e.timeMs)}`;
+  const extra=e.isDaily?Math.max(0,(Number(e.cost)||0)-(Number(e.rayCount)||0)-3*(Number(e.coordCount)||0)):0;
+  const premium=extra>0&&extra%2===0?`, dont ${extra/2} à 5 pts`:'';
+  return `${e.cost} pts (${e.rayCount||0}🔦 + ${e.coordCount||0}📍${premium}) · ${formatDuration(e.timeMs)}`;
 }
 function streetShareLabel(decoded){
   if(decoded?.version!==2)return 'Orapa Street';
@@ -4091,6 +4101,17 @@ function piecesAtCoordinateCell(row,col,piecesList){
     });
   });
 }
+function hintShapesForCell(pieces,row,col,hintType){
+  const cell=[{x:col,y:row},{x:col+1,y:row},{x:col+1,y:row+1},{x:col,y:row+1}];
+  return pieces.map(piece=>{
+    const def=CONFIG.PIECES[piece.type];let vertices;
+    if(def.isRing)vertices=[[-1,0],[0,-1],[1,0],[0,1]].map(v=>transformVertex(v,piece.flipped,piece.rotation,piece.center));
+    else if(def.isBlackHole||def.isWormhole)vertices=Array.from({length:32},(_,i)=>({x:piece.center.x+.46*Math.cos(i*Math.PI/16),y:piece.center.y+.46*Math.sin(i*Math.PI/16)}));
+    else vertices=pieceVertices(piece);
+    const clipped=clipPolygon(ensureCCW(vertices),cell);
+    return {points:clipped.map(p=>({x:Number(p.x.toFixed(5)),y:Number(p.y.toFixed(5))})),fill:hintType==='shape_color'?def.hex:'#c7cdd3'};
+  }).filter(shape=>shape.points.length>=3&&polyArea(shape.points)>1e-6);
+}
 
 // ---------------------------------------------------------------------
 // GEOMETRY — collision : les pièces ne peuvent se toucher que par un coin
@@ -4365,6 +4386,20 @@ function gameAlert(message,title='Information'){return openGameDialog({title,mes
 function gameConfirm(message,title='Confirmation',confirmLabel='Confirmer',cancelLabel='Annuler'){
   return openGameDialog({title,message,confirmLabel,cancelLabel}).then(result=>result===true);
 }
+let dailyHintChoiceResolver=null;
+function closeDailyHintChoice(value=null){
+  document.getElementById('dailyHintChoiceModal').classList.remove('open');
+  const resolve=dailyHintChoiceResolver;dailyHintChoiceResolver=null;if(resolve)resolve(value);
+}
+function chooseDailyHint(coordinate){
+  if(dailyHintChoiceResolver)return Promise.resolve(null);
+  document.getElementById('dailyHintChoiceText').textContent=`Quel indice pour la case ${coordinate} ?`;
+  document.getElementById('dailyHintChoiceModal').classList.add('open');
+  return new Promise(resolve=>{dailyHintChoiceResolver=resolve;});
+}
+document.querySelectorAll('#dailyHintChoiceModal [data-hint]').forEach(button=>button.addEventListener('click',()=>closeDailyHintChoice(button.dataset.hint)));
+document.getElementById('dailyHintChoiceCancel').addEventListener('click',()=>closeDailyHintChoice());
+document.getElementById('dailyHintChoiceModal').addEventListener('click',event=>{if(event.target.id==='dailyHintChoiceModal')closeDailyHintChoice();});
 async function activeAttemptChoice(message){
   const result=await openGameDialog({title:'Partie en cours',message,confirmLabel:'Continuer la partie',cancelLabel:'Abandonner et choisir une autre grille'});
   return result===true?'continue':(result===false?'abandon':'dismiss');
@@ -4868,7 +4903,15 @@ function renderTraces(){
       <line x1="${m.x-s}" y1="${m.y+s}" x2="${m.x+s}" y2="${m.y-s}"/>
     </g>`;
   }).join('');
-  html += state.coordDots.map(m=>coordinateMarkerShapes(m.hexes||[m.hex],m.x,m.y,0.17)).join('');
+  html += state.coordDots.map(m=>{
+    if(!Array.isArray(m.shapes))return coordinateMarkerShapes(m.hexes||[m.hex],m.x,m.y,0.17);
+    const shapes=m.shapes.map(shape=>({
+      fill:/^#[0-9a-f]{6}$/i.test(shape.fill||'')?shape.fill:'#c7cdd3',
+      points:(Array.isArray(shape.points)?shape.points:[]).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>`${p.x},${p.y}`).join(' ')
+    })).filter(shape=>shape.points);
+    return shapes.map(shape=>`<polygon points="${shape.points}" fill="${shape.fill}" fill-opacity=".82"/>`).join('')+
+      shapes.map(shape=>`<polygon points="${shape.points}" fill="none" stroke="#24323d" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`).join('');
+  }).join('');
   traceSvg.innerHTML = html;
 }
 
@@ -5523,30 +5566,34 @@ async function onCellClick(r,c,cellEl){
   if(state.cellUsed[key]) return;
   if(state.mode==='solo' && !hintModeActive) return;
   const coord = activeLeftLabels()[r] + (c+1);
+  let hintType='color';const originalState=state,originalDate=state.dailyDate;
   if(state.mode==='solo'){
-    if(!tutorialActive&&!await gameConfirm(`Révéler le contenu de la case ${coord} ?`,'Demander un indice','Révéler','Annuler')) return;
-    registerSoloAction('coord');
+    if(!tutorialActive&&state.isDaily){hintType=await chooseDailyHint(coord);if(!hintType)return;}
+    else if(!tutorialActive&&!await gameConfirm(`Révéler le contenu de la case ${coord} ?`,'Demander un indice','Révéler','Annuler')) return;
+    if(state!==originalState||state.soloOver||state.dailyDate!==originalDate||state.cellUsed[key])return;
+    registerSoloAction('coord',hintType);
   }
   state.cellUsed[key] = true;
   const piecesForQuery = state.mode==='solo' ? state.secretPieces : state.pieces;
   const pieces = piecesAtCoordinateCell(r,c,piecesForQuery);
   let text, hex;
   let hexes=null;
+  const actionId=state.mode==='solo'&&state.isDaily?crypto.randomUUID():null;
   if(pieces.length){
     const results=pieces.map(piece=>({name:gemDisplayName(piece),hex:CONFIG.PIECES[piece.type].hex}));
-    text = `<b>${coord}</b> — ${results.map(result=>result.name).join(' / ')}`;
-    hexes=results.map(result=>result.hex);
+    text = `<b>${coord}</b> — ${hintType==='shape'?'Forme':results.map(result=>result.name).join(' / ')}${hintType==='shape_color'?' · Forme et couleur':''}`;
+    hexes=hintType==='shape'?['#c7cdd3']:results.map(result=>result.hex);
     hex=hexes[0];
-    if(state.mode==='solo') state.coordDots.push({x:c+0.5,y:r+0.5,hex,hexes});
+    if(state.mode==='solo')state.coordDots.push(hintType==='color'?{x:c+0.5,y:r+0.5,hex,hexes}:{x:c+0.5,y:r+0.5,shapes:hintShapesForCell(pieces,r,c,hintType)});
   } else {
     text = `<b>${coord}</b> — Vide`;
     hex = '#6b6355';
     state.emptyMarks.push({x:c+0.5, y:r+0.5});
   }
-  state.history.push({text,hex,hexes,time:timeNow(),kind:'coord'});
+  state.history.push({text,hex,hexes,time:timeNow(),kind:'coord',hintType,actionId});
   if(state.mode==='solo') setHintMode(false);
   saveState();
-  queueActiveAttemptAction('coord');
+  queueActiveAttemptAction(hintType==='shape_color'?'coord_color_shape':'coord',actionId||undefined);
   renderHistory();
   renderTraces();
   cellEl.classList.remove('queried'); void cellEl.offsetWidth; cellEl.classList.add('queried');
